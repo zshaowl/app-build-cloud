@@ -127,7 +127,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p out
-          find desktop/src-tauri/target/release/bundle -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.deb" -o -name "*.AppImage" \) -exec cp {} out/ \;
+          find desktop/src-tauri/target/release/bundle -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.deb" -o -name "*.AppImage" \) ! -name "linuxdeploy*" -exec cp {} out/ \;
           ls -la out
       - uses: actions/upload-artifact@v4
         with:

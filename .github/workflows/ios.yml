@@ -62,7 +62,6 @@ jobs:
               except Exception as e:
                   print('icon skip', e)
           PY
-          python3 -c "import PIL" 2>/dev/null || pip3 install --quiet pillow
       - name: Build
         run: |
           cd ios

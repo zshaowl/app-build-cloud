@@ -156,7 +156,7 @@ class MainActivity : AppCompatActivity() {
             if (sp != null) sp.visibility = View.GONE
         }
         // 顶栏 / 底部工具栏 / 侧边栏
-        findViewById<View>(R.id.top_bar)?.visibility = if (featOn("topbar")) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.top_bar)?.visibility = if (featOn("topbar") || featOn("drawer")) View.VISIBLE else View.GONE   // 侧边栏要靠顶栏的 ☰ 打开
         findViewById<View>(R.id.top_menu)?.visibility = if (featOn("drawer")) View.VISIBLE else View.GONE
         findViewById<View>(R.id.bottom_bar)?.visibility = if (featOn("bottombar")) View.VISIBLE else View.GONE
         if (!featOn("drawer")) {

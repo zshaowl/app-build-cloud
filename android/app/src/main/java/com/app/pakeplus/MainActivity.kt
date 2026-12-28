@@ -550,7 +550,7 @@ class MainActivity : AppCompatActivity() {
         try { feat = JSONObject(cfgPrefs.getString("feat", "{}") ?: "{}") } catch (_: Throwable) { feat = JSONObject() }
         try { opts = JSONObject(cfgPrefs.getString("opts", "{}") ?: "{}") } catch (_: Throwable) { opts = JSONObject() }
         // 顶部标题栏 / 侧边栏遮罩 按钮（底栏 / 侧栏菜单项由 applyOpts() 动态生成）
-        findViewById<View>(R.id.top_back)?.setOnClickListener { if (webView.canGoBack()) webView.goBack() else finish() }
+        findViewById<View>(R.id.top_back)?.visibility = View.GONE   // 顶部标题栏不要返回按钮
         findViewById<View>(R.id.top_refresh)?.setOnClickListener { webView.reload() }
         findViewById<View>(R.id.top_menu)?.setOnClickListener { if (drawerOpen) closeDrawer() else openDrawer() }
         findViewById<View>(R.id.drawer_scrim)?.setOnClickListener { closeDrawer() }
@@ -1189,7 +1189,8 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
             box.addView(TextView(this).apply {
-                text = title; textSize = 17f; setTextColor(Color.parseColor("#1F2937")); gravity = Gravity.CENTER
+                text = title; textSize = 19f; setTextColor(Color.parseColor("#111827")); gravity = Gravity.CENTER
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
             })
             box.addView(TextView(this).apply {
                 text = if (msg.contains("<")) android.text.Html.fromHtml(msg, android.text.Html.FROM_HTML_MODE_LEGACY) else msg
@@ -1262,7 +1263,8 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
             val tvTitle = TextView(this).apply {
-                text = title; textSize = 17f; setTextColor(Color.parseColor("#1F2937")); gravity = Gravity.CENTER
+                text = title; textSize = 19f; setTextColor(Color.parseColor("#111827")); gravity = Gravity.CENTER
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
             }
             box.addView(tvTitle)
             if (msg.isNotBlank()) {
@@ -1324,22 +1326,40 @@ class MainActivity : AppCompatActivity() {
             rows.add(Triple(R.drawable.ic_fz_refresh, "刷新") { runDefault("bottombar", 2) })
             rows.add(Triple(R.drawable.ic_fz_home, "首页") { runDefault("bottombar", 3) })
         }
+        val bcol = optStr("bottombar", "color")
+        val banim = optStr("bottombar", "anim", "dot")
+        var bfg = Color.parseColor("#374151")
+        var bfg2 = Color.parseColor("#4B5563")
+        if (bcol.startsWith("#")) {
+            try {
+                val c = Color.parseColor(bcol)
+                bar.setBackgroundColor(c)
+                if (isDarkColor(c)) { bfg = Color.WHITE; bfg2 = Color.parseColor("#E5E7EB") }
+                else { bfg = Color.parseColor("#1F2937"); bfg2 = Color.parseColor("#4B5563") }
+            } catch (_: Throwable) { }
+        } else {
+            bar.setBackgroundColor(Color.WHITE)
+        }
+        bottomSelCell = null
         for ((idx, t) in rows.withIndex()) {
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                 isClickable = true
-                setOnClickListener { t.third() }
             }
-            val iv = ImageView(this).apply { setImageResource(t.first); setColorFilter(Color.parseColor("#374151")) }
+            val iv = ImageView(this).apply { setImageResource(t.first); setColorFilter(bfg) }
             cell.addView(iv, LinearLayout.LayoutParams(dpf(21f), dpf(21f)))
             val tv = TextView(this).apply {
-                text = t.second; textSize = 10f; setTextColor(Color.parseColor("#4B5563"))
+                text = t.second; textSize = 10f; setTextColor(bfg2)
                 setPadding(0, dpf(2f), 0, 0); maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
             cell.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            cell.setOnClickListener {
+                playBottomAnim(cell, iv, banim, bcol)
+                t.third()
+            }
             bar.addView(cell)
             if (custom.isEmpty()) {
                 if (idx == 0) botBackBtn = cell
@@ -1370,6 +1390,46 @@ class MainActivity : AppCompatActivity() {
         }
         for (r in rows) box.addView(makeMenuRow(r.first, r.second) { r.third() })
         box.addView(makeMenuRow(R.drawable.ic_fz_exit, "退出 App", Color.parseColor("#B42318")) { finish() })
+    }
+
+    private var bottomSelCell: LinearLayout? = null
+    private fun isDarkColor(c: Int): Boolean {
+        val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+        return (r * 299 + g * 587 + b * 114) / 1000 < 150
+    }
+    /** 底栏点击动效：弹线落点 / 浮岛让位 / 翻面选中 / 聚光追踪 / 双岛开合 */
+    private fun playBottomAnim(cell: LinearLayout, iv: ImageView, style: String, barColor: String) {
+        try {
+            when (style) {
+                "island" -> {
+                    bottomSelCell?.let { old -> old.background = null; old.alpha = 1f }
+                    val sel = if (barColor.startsWith("#")) Color.parseColor("#33FFFFFF") else Color.parseColor("#EAF7F1")
+                    cell.background = GradientDrawable().apply { cornerRadius = dpf(14f).toFloat(); setColor(sel) }
+                    bottomSelCell = cell
+                    cell.translationY = dpf(4f).toFloat()
+                    cell.animate().translationY(0f).setDuration(260).setInterpolator(android.view.animation.OvershootInterpolator()).start()
+                }
+                "flip" -> { iv.rotationY = 0f; iv.animate().rotationY(360f).setDuration(380).start() }
+                "spot" -> {
+                    cell.animate().scaleX(1.16f).scaleY(1.16f).setDuration(140).withEndAction {
+                        cell.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
+                    }.start()
+                }
+                "twin" -> {
+                    cell.animate().translationY(-dpf(7f).toFloat()).setDuration(130).withEndAction {
+                        cell.animate().translationY(0f).setDuration(130).start()
+                    }.start()
+                    iv.animate().scaleX(1.22f).scaleY(1.22f).setDuration(130).withEndAction {
+                        iv.animate().scaleX(1f).scaleY(1f).setDuration(130).start()
+                    }.start()
+                }
+                else -> {
+                    cell.animate().translationY(-dpf(5f).toFloat()).setDuration(110).withEndAction {
+                        cell.animate().translationY(0f).setDuration(180).setInterpolator(android.view.animation.OvershootInterpolator()).start()
+                    }.start()
+                }
+            }
+        } catch (_: Throwable) { }
     }
 
     private fun applyProgressStyle() {
@@ -1408,10 +1468,41 @@ class MainActivity : AppCompatActivity() {
                 val wtt = try { webView.title ?: "" } catch (_: Throwable) { "" }
                 tt.text = if (customTitle.isNotBlank()) customTitle else if (wtt.isNotBlank()) wtt else appNameStr
             }
+            // 顶部标题栏颜色（空白 = 默认白）
+            val bar = findViewById<LinearLayout>(R.id.top_bar)
+            val tcol = optStr("topbar", "color")
+            if (bar != null) {
+                if (tcol.startsWith("#")) {
+                    try {
+                        val c = Color.parseColor(tcol)
+                        bar.setBackgroundColor(c)
+                        val fg = if (isDarkColor(c)) Color.WHITE else Color.parseColor("#1F2937")
+                        tt?.setTextColor(fg)
+                        findViewById<TextView>(R.id.top_menu)?.setTextColor(fg)
+                        findViewById<TextView>(R.id.top_refresh)?.setTextColor(fg)
+                    } catch (_: Throwable) { }
+                } else {
+                    bar.setBackgroundColor(Color.WHITE)
+                    tt?.setTextColor(Color.parseColor("#1F2937"))
+                    findViewById<TextView>(R.id.top_menu)?.setTextColor(Color.parseColor("#1F2937"))
+                    findViewById<TextView>(R.id.top_refresh)?.setTextColor(Color.parseColor("#1F2937"))
+                }
+            }
             buildBottomBar()
             buildDrawerItems()
             applyProgressStyle()
             applyDrawerPhoto()
+            // 悬浮按钮颜色
+            val fabV = findViewById<TextView>(R.id.float_menu)
+            val mcol = optStr("menu", "color")
+            if (fabV != null) {
+                try {
+                    val c = if (mcol.startsWith("#")) Color.parseColor(mcol) else Color.parseColor("#CC1F2937")
+                    val gd = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c) }
+                    fabV.background = gd
+                    fabV.setTextColor(if (mcol.startsWith("#") && isDarkColor(c)) Color.WHITE else if (mcol.startsWith("#")) Color.parseColor("#111827") else Color.WHITE)
+                } catch (_: Throwable) { }
+            }
             val du = findViewById<TextView>(R.id.drawer_title)
             if (du != null && appNameStr.isNotBlank()) du.text = appNameStr
             val dul = findViewById<TextView>(R.id.drawer_url)
@@ -1512,10 +1603,12 @@ class MainActivity : AppCompatActivity() {
             val clearCache = jsonObject.optBoolean("clearCache", false)
             val setZoom = jsonObject.optBoolean("setZoom", false)
             val callPhone = jsonObject.optBoolean("callPhone", false)
+            val version = jsonObject.optString("version", "1.0.0")
             val cfgUrl = jsonObject.optString("cfgUrl", "")
             // 返回键值对
             mapOf(
                 "name" to name,
+                "version" to version,
                 "cfgUrl" to cfgUrl,
                 "webUrl" to webUrl,
                 "debug" to debug,

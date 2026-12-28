@@ -55,12 +55,15 @@ jobs:
           y = (root / 'project.yml').read_text(encoding='utf-8').replace('__BUNDLE_ID__', pkg)
           (root / 'project.yml').write_text(y, encoding='utf-8')
           icon = os.environ.get('ICON_URL', '').strip()
+          dst = 'ios/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png'
           if icon:
               try:
                   import urllib.request
-                  urllib.request.urlretrieve(icon, 'ios/Resources/icon_1024.png')
+                  urllib.request.urlretrieve(icon, '/tmp/icon_src.png')
+                  import subprocess
+                  subprocess.run(['sips', '-z', '1024', '1024', '/tmp/icon_src.png', '--out', dst], check=True, stdout=subprocess.DEVNULL)
               except Exception as e:
-                  print('icon skip', e)
+                  print('icon skip, keep default:', e)
           PY
       - name: Build
         run: |

@@ -1193,7 +1193,7 @@ class MainActivity : AppCompatActivity() {
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
             })
             box.addView(TextView(this).apply {
-                text = if (msg.contains("<")) android.text.Html.fromHtml(msg, android.text.Html.FROM_HTML_MODE_LEGACY) else msg
+                text = richHtml(msg, Gravity.CENTER)
                 textSize = 14f; setTextColor(Color.parseColor("#59657A")); gravity = Gravity.CENTER
                 setPadding(0, dpf(12f), 0, dpf(4f)); setLineSpacing(dpf(2f).toFloat(), 1f)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -1251,6 +1251,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 富文本渲染：<p align="center|right">按段落对齐</p> + b/i/u/font color/big/small/br（安卓 Html.fromHtml 支持） */
+    private fun richHtml(html: String, fallbackGravity: Int): CharSequence {
+        if (html.isBlank()) return ""
+        val ms = Regex("<p([^>]*)>(.*?)</p>", setOf(RegexOption.DOT_MATCHES_ALL)).findAll(html).toList()
+        if (ms.isEmpty()) return android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_LEGACY)
+        val sb = android.text.SpannableStringBuilder()
+        for ((idx, m) in ms.withIndex()) {
+            val attrs = m.groupValues[1]
+            val inner = m.groupValues[2].trim()
+            val al = Regex("align\\s*=\\s*\"?(left|center|right)", RegexOption.IGNORE_CASE).find(attrs)?.groupValues?.get(1)?.lowercase() ?: ""
+            val la = when (al) { "center" -> android.text.Layout.Alignment.ALIGN_CENTER; "right" -> android.text.Layout.Alignment.ALIGN_OPPOSITE; "left" -> android.text.Layout.Alignment.ALIGN_NORMAL; else -> if (fallbackGravity == Gravity.CENTER || fallbackGravity == Gravity.CENTER_HORIZONTAL) android.text.Layout.Alignment.ALIGN_CENTER else if (fallbackGravity == Gravity.END || fallbackGravity == Gravity.RIGHT) android.text.Layout.Alignment.ALIGN_OPPOSITE else android.text.Layout.Alignment.ALIGN_NORMAL }
+            val st = sb.length
+            if (inner.isNotEmpty() && inner != "<br>" && inner != "<br/>" && inner != "<br />") {
+                sb.append(android.text.Html.fromHtml(inner, android.text.Html.FROM_HTML_MODE_LEGACY))
+            }
+            val en = sb.length
+            if (en > st) sb.setSpan(android.text.style.AlignmentSpan.Standard(la), st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (idx < ms.size - 1) sb.append("\n")
+        }
+        return sb
+    }
+
     private fun showCardDialog(title: String, msg: String, okText: String, cancelText: String?, msgGravity: Int = Gravity.CENTER, onOk: () -> Unit) {
         if (isFinishing) return
         try {
@@ -1269,7 +1291,7 @@ class MainActivity : AppCompatActivity() {
             box.addView(tvTitle)
             if (msg.isNotBlank()) {
                 val tvMsg = TextView(this).apply {
-                    text = if (msg.contains("<")) android.text.Html.fromHtml(msg, android.text.Html.FROM_HTML_MODE_LEGACY) else msg
+                    text = richHtml(msg, msgGravity)
                     textSize = 14f; setTextColor(Color.parseColor("#59657A")); gravity = msgGravity or Gravity.CENTER_VERTICAL
                     setPadding(0, dpf(12f), 0, dpf(2f))
                     setLineSpacing(dpf(2f).toFloat(), 1f)

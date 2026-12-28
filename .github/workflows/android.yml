@@ -22,6 +22,10 @@ on:
         description: '图标地址（png，可选）'
         required: false
         default: ''
+      cfg_url:
+        description: '壳启动拉配置的地址（可选，留空用 app.zshao.vip）'
+        required: false
+        default: ''
 jobs:
   build:
     timeout-minutes: 30
@@ -67,6 +71,7 @@ jobs:
           BUNDLE_ID: ${{ inputs.pkg }}
           APP_VER: ${{ inputs.ver }}
           ICON_URL: ${{ inputs.icon_url }}
+          CFG_URL: ${{ inputs.cfg_url }}
         run: |
           pip install --quiet pillow
           python3 android/prepare.py

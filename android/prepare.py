@@ -91,7 +91,7 @@ def main():
     s = re.sub(r'"webUrl":\s*"[^"]*"', '"webUrl": "%s"' % url.replace('"', ''), s, count=1)
     s = re.sub(r'"name":\s*"[^"]*"', '"name": "%s"' % name.replace('"', ''), s, count=1)
     s = re.sub(r'"version":\s*"[^"]*"', '"version": "%s"' % ver, s, count=1)
-    cfg_url = 'https://app.zshao.vip/api/fzapp.php?pkg=' + pkg
+    cfg_url = os.environ.get('CFG_URL', '').strip() or ('https://app.zshao.vip/api/fzapp.php?pkg=' + pkg)
     if '"cfgUrl"' in s:
         s = re.sub(r'"cfgUrl":\s*"[^"]*"', '"cfgUrl": "%s"' % cfg_url, s, count=1)
     else:

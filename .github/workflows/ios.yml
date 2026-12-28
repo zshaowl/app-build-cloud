@@ -26,15 +26,29 @@ jobs:
   build:
     timeout-minutes: 30
     runs-on: macos-15-intel
+    env:
+      HAS_IOS_CERT: ${{ secrets.IOS_CERT_P12 != '' && secrets.IOS_PROVISIONING_PROFILE != '' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Cache xcodegen
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/bin/xcodegen
+            ~/.local/share/xcodegen
+          key: xcodegen-macos-v1
       - name: Install xcodegen
         run: |
-          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
-          unzip -q /tmp/xcodegen.zip -d /tmp/xg
-          sudo cp -R /tmp/xg/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
-          sudo mkdir -p /usr/local/share && sudo cp -R /tmp/xg/xcodegen/share/xcodegen /usr/local/share/xcodegen
-          xcodegen --version
+          if [ ! -x "$HOME/.local/bin/xcodegen" ]; then
+            curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+            unzip -q /tmp/xcodegen.zip -d /tmp/xg
+            mkdir -p "$HOME/.local/bin" "$HOME/.local/share"
+            cp /tmp/xg/xcodegen/bin/xcodegen "$HOME/.local/bin/xcodegen"
+            cp -R /tmp/xg/xcodegen/share/xcodegen "$HOME/.local/share/xcodegen"
+            chmod +x "$HOME/.local/bin/xcodegen"
+          fi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/xcodegen" --version
       - name: Prepare project
         env:
           APP_NAME: ${{ inputs.name }}
@@ -66,12 +80,80 @@ jobs:
               except Exception as e:
                   print('icon skip, keep default:', e)
           PY
-      - name: Build
+      - name: Build (unsigned)
+        if: env.HAS_IOS_CERT != 'true'
         run: |
           cd ios
           xcodegen generate
           xcodebuild -project AppShell.xcodeproj -scheme AppShell -sdk iphoneos -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
-      - name: Package ipa
+      - name: Build and sign (certificate configured)
+        if: env.HAS_IOS_CERT == 'true'
+        env:
+          IOS_CERT_P12: ${{ secrets.IOS_CERT_P12 }}
+          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          IOS_EXPORT_METHOD: ${{ secrets.IOS_EXPORT_METHOD }}
+          BUNDLE_ID: ${{ inputs.pkg }}
+        run: |
+          set -euo pipefail
+          export WORK="$RUNNER_TEMP/sign"
+          mkdir -p "$WORK"
+          printf '%s' "$IOS_CERT_P12" | base64 -d > "$WORK/cert.p12"
+          printf '%s' "$IOS_PROVISIONING_PROFILE" | base64 -d > "$WORK/profile.mobileprovision"
+          export PROFILE_PATH="$WORK/profile.mobileprovision"
+          PROFILE_INFO=$(python3 - <<'PY'
+          import os, plistlib, subprocess
+          raw = subprocess.check_output(['security', 'cms', '-D', '-i', os.environ['PROFILE_PATH']])
+          d = plistlib.loads(raw)
+          print(d.get('UUID', ''))
+          print(d.get('Name', ''))
+          print((d.get('TeamIdentifier') or [''])[0])
+          PY
+          )
+          export UUID=$(printf '%s\n' "$PROFILE_INFO" | sed -n 1p)
+          export PNAME=$(printf '%s\n' "$PROFILE_INFO" | sed -n 2p)
+          export TEAM="${IOS_TEAM_ID:-$(printf '%s\n' "$PROFILE_INFO" | sed -n 3p)}"
+          export METHOD="${IOS_EXPORT_METHOD:-ad-hoc}"
+          echo "profile=$PNAME uuid=$UUID team=$TEAM method=$METHOD"
+          test -n "$UUID" && test -n "$PNAME" && test -n "$TEAM"
+          KEYCHAIN="$WORK/build.keychain-db"
+          security create-keychain -p ci "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p ci "$KEYCHAIN"
+          security import "$WORK/cert.p12" -k "$KEYCHAIN" -P "${IOS_CERT_PASSWORD:-}" -A -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN"
+          IDENT=$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -n 's/.*"\(.*\)".*/\1/p' | head -1)
+          test -n "$IDENT"
+          echo "sign identity: $IDENT"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+          python3 - <<'PY'
+          import os, plistlib
+          opts = {
+              'method': os.environ['METHOD'],
+              'teamID': os.environ['TEAM'],
+              'signingStyle': 'manual',
+              'provisioningProfiles': {os.environ['BUNDLE_ID']: os.environ['UUID']},
+              'compileBitcode': False,
+              'stripSwiftSymbols': True,
+          }
+          with open(os.path.join(os.environ['WORK'], 'ExportOptions.plist'), 'wb') as f:
+              plistlib.dump(opts, f)
+          PY
+          cd ios
+          xcodegen generate
+          xcodebuild -project AppShell.xcodeproj -scheme AppShell -sdk iphoneos -configuration Release -derivedDataPath build \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$IDENT" DEVELOPMENT_TEAM="$TEAM" \
+            PROVISIONING_PROFILE_SPECIFIER="$PNAME" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES \
+            archive -archivePath "$WORK/AppShell.xcarchive" | tail -40
+          xcodebuild -exportArchive -archivePath "$WORK/AppShell.xcarchive" -exportPath "$WORK/export" -exportOptionsPlist "$WORK/ExportOptions.plist" | tail -20
+          ls -la "$WORK/export"
+          cp "$WORK/export/"*.ipa AppShell-ios.ipa
+          ls -la AppShell-ios.ipa
+      - name: Package ipa (unsigned)
+        if: env.HAS_IOS_CERT != 'true'
         run: |
           APP=$(find ios/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
           test -n "$APP"

@@ -28,7 +28,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install xcodegen
-        run: brew install xcodegen
+        run: |
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xg
+          sudo cp -R /tmp/xg/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          sudo mkdir -p /usr/local/share && sudo cp -R /tmp/xg/xcodegen/share/xcodegen /usr/local/share/xcodegen
+          xcodegen --version
       - name: Prepare project
         env:
           APP_NAME: ${{ inputs.name }}

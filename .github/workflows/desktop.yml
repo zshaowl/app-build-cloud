@@ -1,0 +1,101 @@
+name: Desktop Tauri Build
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: '应用名称'
+        required: true
+        default: '示例应用'
+      url:
+        description: '要加载的网址（https:// 开头）'
+        required: true
+        default: 'https://www.zshao.vip/'
+      pkg:
+        description: '应用标识（com.zshao.xxx）'
+        required: true
+        default: 'com.zshao.app.demo'
+      ver:
+        description: '版本号'
+        required: false
+        default: '1.0.0'
+      icon_url:
+        description: '图标地址（png，可选）'
+        required: false
+        default: ''
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bundles: nsis
+            artifact: windows
+          - os: macos-latest
+            bundles: dmg
+            artifact: macos
+          - os: ubuntu-22.04
+            bundles: deb,appimage
+            artifact: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux deps
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev
+      - name: Prepare project
+        shell: bash
+        env:
+          APP_NAME: ${{ inputs.name }}
+          APP_URL: ${{ inputs.url }}
+          BUNDLE_ID: ${{ inputs.pkg }}
+          APP_VER: ${{ inputs.ver }}
+          ICON_URL: ${{ inputs.icon_url }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, json
+          root = pathlib.Path('desktop')
+          name = os.environ.get('APP_NAME', 'App'); url = os.environ.get('APP_URL', 'https://www.zshao.vip/')
+          pkg = os.environ.get('BUNDLE_ID', 'com.zshao.app.demo'); ver = os.environ.get('APP_VER') or '1.0.0'
+          c = json.loads((root / 'src-tauri' / 'tauri.conf.json').read_text(encoding='utf-8'))
+          c['productName'] = name
+          c['identifier'] = pkg
+          c['version'] = ver
+          (root / 'src-tauri' / 'tauri.conf.json').write_text(json.dumps(c, ensure_ascii=False, indent=2), encoding='utf-8')
+          m = (root / 'src-tauri' / 'src' / 'main.rs').read_text(encoding='utf-8')
+          m = m.replace('__APP_NAME__', name.replace('\\', '\\').replace('"', '\\"')).replace('__APP_URL__', url.replace('\\', '\\').replace('"', '\\"'))
+          (root / 'src-tauri' / 'src' / 'main.rs').write_text(m, encoding='utf-8')
+          icon = os.environ.get('ICON_URL', '').strip()
+          if icon:
+              try:
+                  import urllib.request
+                  urllib.request.urlretrieve(icon, 'desktop/icon-src.png')
+              except Exception as e:
+                  print('icon skip', e)
+          PY
+      - name: Generate icons
+        shell: bash
+        run: |
+          cd desktop
+          npx --yes @tauri-apps/cli@^2 icon icon-src.png
+      - name: Build
+        shell: bash
+        run: |
+          cd desktop
+          npx --yes @tauri-apps/cli@^2 build --bundles ${{ matrix.bundles }}
+      - name: Collect artifacts
+        shell: bash
+        run: |
+          mkdir -p out
+          find desktop/src-tauri/target/release/bundle -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.deb" -o -name "*.AppImage" \) -exec cp {} out/ \;
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.artifact }}
+          path: out/*

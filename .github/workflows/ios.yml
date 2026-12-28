@@ -1,0 +1,76 @@
+name: iOS WebView Build
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: '应用名称'
+        required: true
+        default: '示例应用'
+      url:
+        description: '要加载的网址（https:// 开头）'
+        required: true
+        default: 'https://www.zshao.vip/'
+      pkg:
+        description: 'Bundle ID（com.zshao.xxx）'
+        required: true
+        default: 'com.zshao.app.demo'
+      ver:
+        description: '版本号'
+        required: false
+        default: '1.0.0'
+      icon_url:
+        description: '图标地址（png，可选）'
+        required: false
+        default: ''
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install xcodegen
+        run: brew install xcodegen
+      - name: Prepare project
+        env:
+          APP_NAME: ${{ inputs.name }}
+          APP_URL: ${{ inputs.url }}
+          BUNDLE_ID: ${{ inputs.pkg }}
+          APP_VER: ${{ inputs.ver }}
+          ICON_URL: ${{ inputs.icon_url }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib
+          from xml.sax.saxutils import escape
+          root = pathlib.Path('ios')
+          name = os.environ.get('APP_NAME', 'App'); url = os.environ.get('APP_URL', 'https://www.zshao.vip/')
+          pkg = os.environ.get('BUNDLE_ID', 'com.zshao.app.demo'); ver = os.environ.get('APP_VER') or '1.0.0'
+          p = root / 'Resources' / 'Info.plist'
+          s = p.read_text(encoding='utf-8')
+          s = s.replace('__APP_NAME__', escape(name)).replace('__APP_URL__', escape(url)).replace('__APP_VER__', escape(ver))
+          p.write_text(s, encoding='utf-8')
+          y = (root / 'project.yml').read_text(encoding='utf-8').replace('__BUNDLE_ID__', pkg)
+          (root / 'project.yml').write_text(y, encoding='utf-8')
+          icon = os.environ.get('ICON_URL', '').strip()
+          if icon:
+              try:
+                  import urllib.request
+                  urllib.request.urlretrieve(icon, 'ios/Resources/icon_1024.png')
+              except Exception as e:
+                  print('icon skip', e)
+          PY
+          python3 -c "import PIL" 2>/dev/null || pip3 install --quiet pillow
+      - name: Build
+        run: |
+          cd ios
+          xcodegen generate
+          xcodebuild -project AppShell.xcodeproj -scheme AppShell -sdk iphoneos -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+      - name: Package ipa
+        run: |
+          APP=$(find ios/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          test -n "$APP"
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/App.app
+          zip -qry AppShell-ios.ipa Payload
+          ls -la AppShell-ios.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: AppShell-ios.ipa

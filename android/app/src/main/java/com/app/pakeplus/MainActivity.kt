@@ -1327,6 +1327,7 @@ class MainActivity : AppCompatActivity() {
             rows.add(Triple(R.drawable.ic_fz_home, "首页") { runDefault("bottombar", 3) })
         }
         val bcol = optStr("bottombar", "color")
+        val bfgCol = optStr("bottombar", "fgcolor")
         val banim = optStr("bottombar", "anim", "dot")
         var bfg = Color.parseColor("#374151")
         var bfg2 = Color.parseColor("#4B5563")
@@ -1339,6 +1340,9 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Throwable) { }
         } else {
             bar.setBackgroundColor(Color.WHITE)
+        }
+        if (bfgCol.startsWith("#")) {
+            try { val fc = Color.parseColor(bfgCol); bfg = fc; bfg2 = fc } catch (_: Throwable) { }
         }
         bottomSelCell = null
         for ((idx, t) in rows.withIndex()) {
@@ -1471,21 +1475,23 @@ class MainActivity : AppCompatActivity() {
             // 顶部标题栏颜色（空白 = 默认白）
             val bar = findViewById<LinearLayout>(R.id.top_bar)
             val tcol = optStr("topbar", "color")
+            val tfgCol = optStr("topbar", "fgcolor")
             if (bar != null) {
                 if (tcol.startsWith("#")) {
                     try {
                         val c = Color.parseColor(tcol)
                         bar.setBackgroundColor(c)
-                        val fg = if (isDarkColor(c)) Color.WHITE else Color.parseColor("#1F2937")
+                        val fg = if (tfgCol.startsWith("#")) (try { Color.parseColor(tfgCol) } catch (_: Throwable) { Color.parseColor("#1F2937") }) else if (isDarkColor(c)) Color.WHITE else Color.parseColor("#1F2937")
                         tt?.setTextColor(fg)
                         findViewById<TextView>(R.id.top_menu)?.setTextColor(fg)
                         findViewById<TextView>(R.id.top_refresh)?.setTextColor(fg)
                     } catch (_: Throwable) { }
                 } else {
                     bar.setBackgroundColor(Color.WHITE)
-                    tt?.setTextColor(Color.parseColor("#1F2937"))
-                    findViewById<TextView>(R.id.top_menu)?.setTextColor(Color.parseColor("#1F2937"))
-                    findViewById<TextView>(R.id.top_refresh)?.setTextColor(Color.parseColor("#1F2937"))
+                    val fg = if (tfgCol.startsWith("#")) (try { Color.parseColor(tfgCol) } catch (_: Throwable) { Color.parseColor("#1F2937") }) else Color.parseColor("#1F2937")
+                    tt?.setTextColor(fg)
+                    findViewById<TextView>(R.id.top_menu)?.setTextColor(fg)
+                    findViewById<TextView>(R.id.top_refresh)?.setTextColor(fg)
                 }
             }
             buildBottomBar()

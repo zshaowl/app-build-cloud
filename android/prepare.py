@@ -34,8 +34,19 @@ def make_default(name, dst):
         d.line([(0, y), (511, y)], fill=(r, g, b, 255))
     ch = (name or 'F').strip()[:1].upper() or 'F'
     font = None
-    for fp in ('/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',
-               '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'):
+    cands = ['/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',
+             '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc',
+             '/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc',
+             '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf']
+    # 找不到时问系统：支持中文的字体在哪（GitHub runner 需先装 fonts-noto-cjk）
+    try:
+        import subprocess
+        fm = subprocess.run(['fc-match', '-f', '%{file}', ':lang=zh:weight=bold'], capture_output=True, text=True, timeout=10).stdout.strip()
+        if fm:
+            cands.insert(0, fm)
+    except Exception:
+        pass
+    for fp in cands:
         if os.path.isfile(fp):
             try:
                 font = ImageFont.truetype(fp, 280); break
@@ -71,6 +82,17 @@ def make_icons(icon_path):
         fg = Image.new('RGBA', (size, size), (0, 0, 0, 0))
         fg.paste(img.resize((inner, inner), Image.LANCZOS), ((size - inner) // 2, (size - inner) // 2))
         fg.save(os.path.join(out, 'ic_launcher_foreground.png'))
+    # 旧版安卓（API 24-25）用的普通图标：至少留一份，避免没有 ic_launcher
+    for d, sz in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}.items():
+        out = os.path.join(ROOT, 'app/src/main/res/mipmap-' + d)
+        os.makedirs(out, exist_ok=True)
+        sq = img.resize((sz, sz), Image.LANCZOS)
+        sq.save(os.path.join(out, 'ic_launcher.png'))
+        rnd = sq.copy()
+        mask = Image.new('L', (sz, sz), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, sz - 1, sz - 1), fill=255)
+        rnd.putalpha(mask)
+        rnd.save(os.path.join(out, 'ic_launcher_round.png'))
 
 
 def main():

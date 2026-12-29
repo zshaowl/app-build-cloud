@@ -45,6 +45,24 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         let v = UIView(frame: view.bounds)
         v.backgroundColor = .white
         v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        var topAnchorView: NSLayoutYAxisAnchor = v.centerYAnchor
+        var topOffset: CGFloat = -46
+        if let img = UIImage(named: "appicon") {
+            let iv = UIImageView(image: img)
+            iv.contentMode = .scaleAspectFill
+            iv.layer.cornerRadius = 15
+            iv.clipsToBounds = true
+            iv.translatesAutoresizingMaskIntoConstraints = false
+            v.addSubview(iv)
+            NSLayoutConstraint.activate([
+                iv.centerXAnchor.constraint(equalTo: v.centerXAnchor),
+                iv.centerYAnchor.constraint(equalTo: v.centerYAnchor, constant: -56),
+                iv.widthAnchor.constraint(equalToConstant: 72),
+                iv.heightAnchor.constraint(equalToConstant: 72)
+            ])
+            topAnchorView = iv.bottomAnchor
+            topOffset = 16
+        }
         let name = UILabel()
         name.text = appName
         name.font = UIFont.boldSystemFont(ofSize: 20)
@@ -58,7 +76,7 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         v.addSubview(sp)
         NSLayoutConstraint.activate([
             name.centerXAnchor.constraint(equalTo: v.centerXAnchor),
-            name.centerYAnchor.constraint(equalTo: v.centerYAnchor, constant: -16),
+            name.topAnchor.constraint(equalTo: topAnchorView, constant: topOffset),
             sp.centerXAnchor.constraint(equalTo: v.centerXAnchor),
             sp.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 16)
         ])

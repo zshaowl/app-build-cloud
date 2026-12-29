@@ -69,7 +69,8 @@ jobs:
           name = os.environ.get('APP_NAME', 'App'); url = os.environ.get('APP_URL', 'https://www.zshao.vip/')
           pkg = os.environ.get('BUNDLE_ID', 'com.zshao.app.demo'); ver = os.environ.get('APP_VER') or '1.0.0'
           cfg = os.environ.get('CFG_URL', '').strip() or ('https://app.zshao.vip/api/fzapp.php?pkg=' + pkg + '&platform=ios')
-          shell_b64 = base64.b64encode(pathlib.Path('shared/shell.js').read_bytes()).decode('ascii')
+          shell_src = pathlib.Path('shared/shell.js').read_text(encoding='utf-8') + '\n;\n' + pathlib.Path('shared/tools.js').read_text(encoding='utf-8')
+          shell_b64 = base64.b64encode(shell_src.encode('utf-8')).decode('ascii')
           p = root / 'Resources' / 'Info.plist'
           s = p.read_text(encoding='utf-8')
           s = s.replace('__APP_NAME__', escape(name)).replace('__APP_URL__', escape(url)).replace('__APP_VER__', escape(ver))
@@ -87,6 +88,9 @@ jobs:
                   subprocess.run(['sips', '-z', '1024', '1024', '/tmp/icon_src.png', '--out', dst], check=True, stdout=subprocess.DEVNULL)
               except Exception as e:
                   print('icon skip, keep default:', e)
+          # 启动页用的应用图标（放 bundle 里给 ViewController 显示）
+          import shutil
+          shutil.copyfile(dst, 'ios/Resources/appicon.png')
           PY
       - name: Build (unsigned)
         if: env.HAS_IOS_CERT != 'true'

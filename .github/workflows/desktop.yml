@@ -113,7 +113,7 @@ jobs:
           m = m.replace('__APP_NAME__', esc(name)).replace('__APP_URL__', esc(url))
           m = m.replace('__APP_VER__', esc(ver)).replace('__BUNDLE_ID__', esc(pkg)).replace('__CFG_URL__', esc(cfg))
           (root / 'src-tauri' / 'src' / 'main.rs').write_text(m, encoding='utf-8')
-          js = pathlib.Path('shared/shell.js').read_text(encoding='utf-8')
+          js = pathlib.Path('shared/shell.js').read_text(encoding='utf-8') + '\n;\n' + pathlib.Path('shared/tools.js').read_text(encoding='utf-8')
           (root / 'src-tauri' / 'src' / 'shell_js.rs').write_text('pub const SHELL_JS: &str = r#####"' + js + '"#####;\n', encoding='utf-8')
           icon = os.environ.get('ICON_URL', '').strip()
           if icon:

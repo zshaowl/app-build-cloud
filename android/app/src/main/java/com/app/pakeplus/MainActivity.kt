@@ -146,6 +146,18 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) { k in OLD_FEAT }
     }
 
+    /** 注入 / 重注入工具箱脚本（书签、备忘录、夜间模式、字号、查找、定时刷新、返回顶部、浏览记录、二维码） */
+    private fun injectTools() {
+        if (!::webView.isInitialized) return
+        try {
+            val clean = "(function(){var ids=['fz-tool-btn','fz-tools-panel','fz-dark-st','fz-gotop-btn','fz-tools-css'];ids.forEach(function(i){var e=document.getElementById(i);if(e&&e.parentNode)e.parentNode.removeChild(e);});window.__FZ_TOOLS_READY=0;})();"
+            webView.evaluateJavascript(clean, null)
+            val tjs = assets.open("fz_tools.js").bufferedReader().use { it.readText() }
+            val cj = JSONObject().put("feat", feat).put("opts", opts).toString()
+            webView.evaluateJavascript("window.__FZ_CFG__=" + cj + ";" + tjs, null)
+        } catch (_: Throwable) { }
+    }
+
     private fun applyFeat() {
         val fm = findViewById<View>(R.id.float_menu)
         if (fm != null) fm.visibility = if (featOn("menu")) View.VISIBLE else View.GONE
@@ -189,6 +201,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (featOn("guide")) showGuideIfNeeded()
         updateNavButtons()
+        if (::webView.isInitialized) injectTools()
     }
 
     private fun openDrawer() {
@@ -2271,6 +2284,8 @@ class MainActivity : AppCompatActivity() {
             """.trimIndent()
 
             view?.evaluateJavascript(blobInterceptor, null)
+            // 工具箱（书签/备忘录/夜间模式/字号/页内查找/定时刷新/返回顶部/浏览记录/二维码）：只在打开对应功能时启用
+            injectTools()
         }
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {

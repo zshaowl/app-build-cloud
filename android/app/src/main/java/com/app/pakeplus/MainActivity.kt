@@ -429,8 +429,7 @@ class MainActivity : AppCompatActivity() {
         }
         // 引导页在最顶层（60）：盖住启动页 50、应用弹层 40、标题栏/底栏/悬浮按钮/侧边栏
         box.elevation = dpf(Z_GUIDE).toFloat()
-        root.addView(box, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(box, fullLp())
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -977,8 +976,7 @@ class MainActivity : AppCompatActivity() {
         fullscreenContainer.addView(view)
 
         // 将容器添加到根布局
-        rootView.addView(fullscreenContainer, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rootView.addView(fullscreenContainer, fullLp())
 
         // 隐藏系统UI
         hideSystemUI()
@@ -1139,6 +1137,16 @@ class MainActivity : AppCompatActivity() {
         for (f in q) { try { f() } catch (_: Throwable) { } }
     }
 
+    /** 铺满 single_main 根布局的约束参数（ConstraintLayout 里别用 MATCH_PARENT 裸加，显式四边贴父最稳） */
+    private fun fullLp(): androidx.constraintlayout.widget.ConstraintLayout.LayoutParams {
+        val lp = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(0, 0)
+        lp.startToStart = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
+        lp.endToEnd = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
+        lp.topToTop = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
+        lp.bottomToBottom = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
+        return lp
+    }
+
     private fun closeTopOverlay(): Boolean {
         val top = ovStack.lastOrNull() ?: return false
         try { top.second() } catch (_: Throwable) { }
@@ -1197,8 +1205,7 @@ class MainActivity : AppCompatActivity() {
         if (cancelable) container.setOnClickListener { close() }
         try {
             container.elevation = dpf(layer).toFloat()
-            root.addView(container, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            root.addView(container, fullLp())
         } catch (_: Throwable) { return null }
         ovStack.add(container to close)
         return close
@@ -1267,8 +1274,7 @@ class MainActivity : AppCompatActivity() {
             overlay.isClickable = true
             overlay.setOnClickListener { closeFabMenu() }
             overlay.elevation = dpf(Z_APP_OVERLAY).toFloat()
-            content.addView(overlay, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            content.addView(overlay, fullLp())
             overlay.addView(box, FrameLayout.LayoutParams(menuW, ViewGroup.LayoutParams.WRAP_CONTENT))
             fabOverlay = overlay
             ovStack.add(overlay to { closeFabMenu() })

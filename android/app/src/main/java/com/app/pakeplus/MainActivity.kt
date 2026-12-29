@@ -409,6 +409,8 @@ class MainActivity : AppCompatActivity() {
                 root.removeView(box)
             }
         }
+        // 引导页要在最顶层：盖住顶部标题栏 / 底部工具栏 / 悬浮按钮 / 侧边栏（它们有 elevation）
+        box.elevation = 40f * resources.displayMetrics.density
         root.addView(box, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }

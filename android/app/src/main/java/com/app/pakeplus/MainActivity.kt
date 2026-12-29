@@ -1146,15 +1146,22 @@ class MainActivity : AppCompatActivity() {
             d.show()
             val w = d.window
             w?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            // 关键：去掉弹窗后面的半透明遮罩（默认 Dialog 会 FLAG_DIM_BEHIND，把悬浮按钮连同整页压暗 = 看起来被弹出的层盖住）
+            w?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            w?.setDimAmount(0f)
             val lp = w?.attributes
             if (lp != null && fab != null) {
-                val mh = if (box.height > 0) box.height else menuH
-                lp.gravity = Gravity.TOP or Gravity.START
-                lp.width = menuW
-                lp.height = WindowManager.LayoutParams.WRAP_CONTENT
-                lp.x = ((loc[0] + fab.width) - menuW).coerceAtLeast(dpf(10f))
-                lp.y = (loc[1] - mh - dpf(8f)).coerceAtLeast(dpf(10f))   // 弹在悬浮按钮上方，不遮住按钮
-                w.attributes = lp
+                val place = {
+                    val mh = if (box.height > 0) box.height else menuH
+                    lp.gravity = Gravity.TOP or Gravity.START
+                    lp.width = menuW
+                    lp.height = WindowManager.LayoutParams.WRAP_CONTENT
+                    lp.x = ((loc[0] + fab.width) - menuW).coerceAtLeast(dpf(10f))
+                    lp.y = (loc[1] - mh - dpf(8f)).coerceAtLeast(dpf(10f))   // 弹在悬浮按钮上方，不遮住按钮
+                    w.attributes = lp
+                }
+                place()
+                box.post { try { place() } catch (_: Throwable) { } }   // 布局完成后再校一次位置
             }
         } catch (_: Throwable) { }
     }
@@ -1705,6 +1712,17 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun isApp(): Boolean {
             return true
+        }
+
+        // 把右下角悬浮菜单按钮往上抬（px = 设备像素），避免遮住底部查找条/工具栏；传 0 还原
+        @JavascriptInterface
+        fun setFabLift(px: Int) {
+            (context as? MainActivity)?.runOnUiThread {
+                try {
+                    val v = findViewById<View>(R.id.float_menu)
+                    v?.translationY = -px.toFloat()
+                } catch (_: Throwable) { }
+            }
         }
     }
 

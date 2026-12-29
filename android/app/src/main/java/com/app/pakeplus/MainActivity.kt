@@ -125,7 +125,7 @@ class MainActivity : AppCompatActivity() {
     /** 壳功能开关（来自管控台 fzapp.php，存本机 SharedPreferences；没拉到就按上次缓存 / 默认） */
     private var feat: JSONObject = JSONObject()
     private lateinit var cfgPrefs: android.content.SharedPreferences
-    private val OLD_FEAT = setOf("splash", "progress", "swipe", "error", "menu", "longpress", "back", "transfer", "video", "weburl", "update", "extlink")
+    private val OLD_FEAT = setOf("splash", "progress", "swipe", "error", "back", "weburl", "update")
     private var drawerOpen = false
     private var guideShown = false
     private var cacheCleared = false

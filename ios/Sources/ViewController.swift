@@ -16,7 +16,7 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     var portraitLock = false
 
     // 默认功能开关（拉不到配置时的兜底，与后端 ios 默认一致）
-    var featDefault: [String: Any] = ["splash": 1, "progress": 1, "swipe": 1, "error": 1, "back": 1, "menu": 1, "weburl": 1, "update": 1]
+    var featDefault: [String: Any] = ["splash": 1, "progress": 1, "swipe": 1, "error": 1, "back": 1, "weburl": 1, "update": 1]
 
     func featOn(_ k: String) -> Bool {
         let v = feat[k] ?? featDefault[k] ?? 0

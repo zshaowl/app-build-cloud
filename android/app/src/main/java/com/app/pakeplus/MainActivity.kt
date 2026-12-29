@@ -140,6 +140,19 @@ class MainActivity : AppCompatActivity() {
     private var botBackBtn: View? = null
     private var botFwdBtn: View? = null
 
+    // ===== 层级（与 single_main.xml 顶部注释保持同一套数值） =====
+    private val Z_APP_OVERLAY = 40f        // 公告弹窗 / 更新提示 / 确认弹窗 / 长按菜单 / 上传选择 / 下载进度 / 悬浮菜单面板
+    private val Z_FULLSCREEN_VIDEO = 45f   // 视频全屏
+    private val Z_GUIDE = 60f              // 引导页（启动页 50 在 XML 里；弹层 40 永远在两者下面）
+    private var guideActive = false
+    private var popupQueued = false
+    private var updateDialogShown = false
+    private val startupQueue = ArrayList<() -> Unit>()
+    private val ovStack = ArrayList<Pair<View, () -> Unit>>()
+    // 同一时间只弹一个「应用弹窗」（公告弹窗 / 更新提示排队依次弹，不叠在一起）
+    private var modalOpen = false
+    private val modalQ = ArrayList<() -> Unit>()
+
     private fun featOn(k: String): Boolean {
         return try {
             if (!feat.has(k)) k in OLD_FEAT else feat.optInt(k, if (k in OLD_FEAT) 1 else 0) != 0
@@ -261,6 +274,7 @@ class MainActivity : AppCompatActivity() {
         if (cfgPrefs.getBoolean("guide_done", false)) return
         val root = findViewById<ViewGroup>(R.id.ConstraintLayout) ?: return
         guideShown = true
+        guideActive = true
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         val name = appNameStr.ifBlank { applicationInfo.loadLabel(packageManager).toString() }
@@ -394,23 +408,27 @@ class MainActivity : AppCompatActivity() {
             desc.visibility = View.GONE
             syncBtn()
         }
+        fun finishGuide() {
+            cfgPrefs.edit().putBoolean("guide_done", true).apply()
+            guideActive = false
+            try { root.removeView(box) } catch (_: Throwable) { }
+            flushStartupQueue()
+        }
         btn.setOnClickListener {
             if (gimgs.isNotEmpty()) {
                 if (gidx < gTotal - 1) { goPage?.invoke(gidx + 1); return@setOnClickListener }
-                cfgPrefs.edit().putBoolean("guide_done", true).apply()
-                root.removeView(box)
+                finishGuide()
                 return@setOnClickListener
             }
             if (step == 1) {
                 step = 2
                 render()
             } else {
-                cfgPrefs.edit().putBoolean("guide_done", true).apply()
-                root.removeView(box)
+                finishGuide()
             }
         }
-        // 引导页要在最顶层：盖住顶部标题栏 / 底部工具栏 / 悬浮按钮 / 侧边栏（它们有 elevation）
-        box.elevation = 40f * resources.displayMetrics.density
+        // 引导页在最顶层（60）：盖住启动页 50、应用弹层 40、标题栏/底栏/悬浮按钮/侧边栏
+        box.elevation = dpf(Z_GUIDE).toFloat()
         root.addView(box, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
@@ -790,7 +808,14 @@ class MainActivity : AppCompatActivity() {
                         }
                         if (remoteVer.isNotBlank() && featOn("update") && isNewerVer(remoteVer, appVer)) {
                             val utxt = optStr("update", "text").ifBlank { "当前版本 $appVer，是否下载安装新版本？" }
-                            showUpdateDialog("发现新版本 $remoteVer", utxt, remoteApk, remoteDlPage)
+                            enqueueStartup {
+                                if (!updateDialogShown && !isFinishing) {
+                                    updateDialogShown = true
+                                    runModal {
+                                        showUpdateDialog("发现新版本 $remoteVer", utxt, remoteApk, remoteDlPage, onDismiss = { endModal() })
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -861,7 +886,8 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (fabOverlay != null) { closeFabMenu(); return }
+        // 应用弹层优先：先关最上层的弹层（公告弹窗/更新提示/长按菜单/下载进度/悬浮菜单面板）
+        if (closeTopOverlay()) return
         if (drawerOpen) { closeDrawer(); return }
         // 如果正在全屏播放视频，先退出全屏
         if (customView != null) {
@@ -938,24 +964,21 @@ class MainActivity : AppCompatActivity() {
         // 保存当前屏幕方向
         originalOrientation = requestedOrientation
 
-        // 获取根布局
-        val decorView = window.decorView as ViewGroup
-        val rootView = decorView.findViewById<ViewGroup>(android.R.id.content)
+        // 获取根布局（与启动页/引导页同一层级栈，按 elevation 排：全屏视频 45，压住标题栏/弹层）
+        val rootView = findViewById<ViewGroup>(R.id.ConstraintLayout) ?: return
 
         // 创建全屏容器
         val fullscreenContainer = FrameLayout(this).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
             setBackgroundColor(android.graphics.Color.BLACK)
+            elevation = dpf(Z_FULLSCREEN_VIDEO).toFloat()
         }
 
         // 将全屏视图添加到容器
         fullscreenContainer.addView(view)
 
         // 将容器添加到根布局
-        rootView.addView(fullscreenContainer)
+        rootView.addView(fullscreenContainer, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         // 隐藏系统UI
         hideSystemUI()
@@ -974,14 +997,10 @@ class MainActivity : AppCompatActivity() {
         // 显示WebView
         webView.visibility = View.VISIBLE
 
-        // 获取根布局
-        val decorView = window.decorView as ViewGroup
-        val rootView = decorView.findViewById<ViewGroup>(android.R.id.content)
-
-        // 移除全屏容器
+        // 移除全屏容器（它的父布局就是 single_main 根布局）
         val fullscreenContainer = customView?.parent as? ViewGroup
         fullscreenContainer?.let {
-            rootView.removeView(it)
+            (it.parent as? ViewGroup)?.removeView(it)
         }
 
         // 调用回调
@@ -1100,6 +1119,91 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ===== 启动层与应用弹层（同一层级栈：启动页 50 / 引导页 60 永远压住弹层 40） =====
+
+    /** 启动页或引导页还在显示 → 公告弹窗 / 更新提示先排队，等它们结束后再弹 */
+    private fun onboardingBusy(): Boolean {
+        if (guideActive) return true
+        val sp = findViewById<View>(R.id.splash_overlay)
+        return sp != null && sp.visibility == View.VISIBLE
+    }
+
+    private fun enqueueStartup(fn: () -> Unit) {
+        if (onboardingBusy()) startupQueue.add(fn) else fn()
+    }
+
+    private fun flushStartupQueue() {
+        if (onboardingBusy()) return
+        val q = ArrayList(startupQueue)
+        startupQueue.clear()
+        for (f in q) { try { f() } catch (_: Throwable) { } }
+    }
+
+    private fun closeTopOverlay(): Boolean {
+        val top = ovStack.lastOrNull() ?: return false
+        try { top.second() } catch (_: Throwable) { }
+        return true
+    }
+
+    /** 应用弹窗互斥排队：当前弹窗关掉后再弹下一个 */
+    private fun runModal(show: () -> Unit) {
+        if (modalOpen) { modalQ.add(show); return }
+        modalOpen = true
+        try { show() } catch (_: Throwable) { endModal() }
+    }
+
+    private fun endModal() {
+        modalOpen = false
+        if (modalQ.isNotEmpty()) {
+            val next = modalQ.removeAt(0)
+            modalOpen = true
+            try { next() } catch (_: Throwable) { endModal() }
+        }
+    }
+
+    /**
+     * 应用弹层统一入口：挂在 single_main 根布局（R.id.ConstraintLayout）里，按 elevation 排层级。
+     * 不用系统 Dialog：Dialog 是独立窗口，永远盖在整个 Activity 上面（包括启动页 50、引导页 60），
+     * 这就是「启动时公告弹窗把启动页/引导页遮住」的根因。
+     */
+    private fun showAppOverlay(
+        box: View,
+        widthPx: Int,
+        dim: Int = 0x99000000.toInt(),
+        gravity: Int = Gravity.CENTER,
+        layer: Float = Z_APP_OVERLAY,
+        cancelable: Boolean = true,
+        onClose: () -> Unit = {}
+    ): (() -> Unit)? {
+        if (isFinishing) return null
+        val root = findViewById<ViewGroup>(R.id.ConstraintLayout) ?: return null
+        val container = FrameLayout(this).apply {
+            setBackgroundColor(dim)
+            isClickable = true
+            isFocusable = true
+        }
+        container.addView(box, FrameLayout.LayoutParams(widthPx, ViewGroup.LayoutParams.WRAP_CONTENT, gravity))
+        box.isClickable = true
+        var closed = false
+        var close: () -> Unit = {}
+        close = {
+            if (!closed) {
+                closed = true
+                ovStack.removeAll { it.first === container }
+                try { (container.parent as? ViewGroup)?.removeView(container) } catch (_: Throwable) { }
+                try { onClose() } catch (_: Throwable) { }
+            }
+        }
+        if (cancelable) container.setOnClickListener { close() }
+        try {
+            container.elevation = dpf(layer).toFloat()
+            root.addView(container, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        } catch (_: Throwable) { return null }
+        ovStack.add(container to close)
+        return close
+    }
+
     private fun makeMenuRow(icon: Int, label: String, color: Int = Color.parseColor("#1F2937"), onClick: () -> Unit): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1128,8 +1232,10 @@ class MainActivity : AppCompatActivity() {
 
     private var fabOverlay: FrameLayout? = null
     private fun closeFabMenu() {
-        try { fabOverlay?.let { ov -> (ov.parent as? ViewGroup)?.removeView(ov) } } catch (_: Throwable) { }
+        val ov = fabOverlay ?: return
         fabOverlay = null
+        ovStack.removeAll { it.first === ov }
+        try { (ov.parent as? ViewGroup)?.removeView(ov) } catch (_: Throwable) { }
     }
 
     /** 悬浮菜单：用页面内（同一窗口）的透明遮罩 + 面板，面板固定在悬浮按钮正上方，绝不会遮住按钮 */
@@ -1138,7 +1244,7 @@ class MainActivity : AppCompatActivity() {
         try {
             closeFabMenu()
             val fab = findViewById<View>(R.id.float_menu) ?: return
-            val content = findViewById<ViewGroup>(android.R.id.content) ?: return
+            val content = findViewById<ViewGroup>(R.id.ConstraintLayout) ?: return
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dpf(4f), dpf(6f), dpf(4f), dpf(6f))
@@ -1160,9 +1266,12 @@ class MainActivity : AppCompatActivity() {
             val overlay = FrameLayout(this)
             overlay.isClickable = true
             overlay.setOnClickListener { closeFabMenu() }
-            content.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            overlay.elevation = dpf(Z_APP_OVERLAY).toFloat()
+            content.addView(overlay, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             overlay.addView(box, FrameLayout.LayoutParams(menuW, ViewGroup.LayoutParams.WRAP_CONTENT))
             fabOverlay = overlay
+            ovStack.add(overlay to { closeFabMenu() })
             box.post {
                 try {
                     val fl = IntArray(2); fab.getLocationOnScreen(fl)
@@ -1183,13 +1292,12 @@ class MainActivity : AppCompatActivity() {
     private fun showSheet(title: String, rows: List<Triple<Int, String, () -> Unit>>) {
         if (isFinishing) return
         try {
-            val d = Dialog(this)
-            d.requestWindowFeature(Window.FEATURE_NO_TITLE)
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dpf(6f), dpf(10f), dpf(6f), dpf(10f))
                 background = GradientDrawable().apply { cornerRadius = dpf(22f).toFloat(); setColor(Color.WHITE) }
             }
+            var closeDlg: (() -> Unit)? = null
             if (title.isNotBlank()) {
                 val tv = TextView(this).apply {
                     text = title; textSize = 12.5f; setTextColor(Color.parseColor("#8A919E"))
@@ -1198,7 +1306,7 @@ class MainActivity : AppCompatActivity() {
                 box.addView(tv)
             }
             for (r in rows) {
-                box.addView(makeMenuRow(r.first, r.second, Color.parseColor("#1F2937")) { d.dismiss(); r.third() })
+                box.addView(makeMenuRow(r.first, r.second, Color.parseColor("#1F2937")) { closeDlg?.invoke(); r.third() })
             }
             box.addView(View(this).apply {
                 setBackgroundColor(Color.parseColor("#EEF0F4"))
@@ -1208,15 +1316,10 @@ class MainActivity : AppCompatActivity() {
                 text = "取消"; textSize = 15f; setTextColor(Color.parseColor("#64748B")); gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpf(46f))
                 isClickable = true
-                setOnClickListener { d.dismiss() }
+                setOnClickListener { closeDlg?.invoke() }
             }
             box.addView(cancel)
-            d.setContentView(box)
-            val w = d.window
-            w?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            w?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
-            w?.setGravity(Gravity.BOTTOM)
-            d.show()
+            closeDlg = showAppOverlay(box, (resources.displayMetrics.widthPixels * 0.92).toInt(), gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         } catch (_: Throwable) { }
     }
 
@@ -1225,17 +1328,16 @@ class MainActivity : AppCompatActivity() {
     // ================= 应用内更新（弹窗两种方式 + 下载进度 + 自动安装） =================
 
     /** 发现新版本弹窗：应用内更新（带进度）/ 浏览器下载 / 以后再说 */
-    private fun showUpdateDialog(title: String, msg: String, apkUrl: String, dlPage: String = "") {
-        if (isFinishing) return
+    private fun showUpdateDialog(title: String, msg: String, apkUrl: String, dlPage: String = "", onDismiss: () -> Unit = {}) {
+        if (isFinishing) { onDismiss(); return }
         try {
-            val d = Dialog(this)
-            d.requestWindowFeature(Window.FEATURE_NO_TITLE)
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dpf(22f), dpf(22f), dpf(22f), dpf(16f))
                 background = GradientDrawable().apply { cornerRadius = dpf(18f).toFloat(); setColor(Color.WHITE) }
                 gravity = Gravity.CENTER_HORIZONTAL
             }
+            var closeDlg: (() -> Unit)? = null
             box.addView(TextView(this).apply {
                 text = title; textSize = 19f; setTextColor(Color.parseColor("#111827")); gravity = Gravity.CENTER
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -1252,7 +1354,7 @@ class MainActivity : AppCompatActivity() {
             }
             box.addView(bIn, LinearLayout.LayoutParams(MATCH_PARENT_LP(), dpf(44f)).apply { topMargin = dpf(16f) })
             bIn.setOnClickListener {
-                d.dismiss()
+                closeDlg?.invoke()
                 if (canInApp) startInAppUpdate(apkUrl) else showTopToast(this, "暂无下载地址", Toast.LENGTH_SHORT)
             }
             val bOut = TextView(this).apply {
@@ -1263,20 +1365,17 @@ class MainActivity : AppCompatActivity() {
             bOut.setOnClickListener {
                 val target = if (dlPage.isNotBlank()) dlPage else apkUrl
                 if (target.isBlank()) { showTopToast(this, "暂无下载地址", Toast.LENGTH_SHORT); return@setOnClickListener }
-                d.dismiss()
+                closeDlg?.invoke()
                 try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(target))) } catch (_: Throwable) { showTopToast(this, "打不开浏览器", Toast.LENGTH_SHORT) }
             }
             val bNo = TextView(this).apply {
                 text = "以后再说"; textSize = 13.5f; setTextColor(Color.parseColor("#8A919E")); gravity = Gravity.CENTER
             }
             box.addView(bNo, LinearLayout.LayoutParams(MATCH_PARENT_LP(), dpf(40f)).apply { topMargin = dpf(4f) })
-            bNo.setOnClickListener { d.dismiss() }
-            d.setContentView(box)
-            val w = d.window
-            w?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            w?.setLayout((resources.displayMetrics.widthPixels * 0.86).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
-            d.show()
-        } catch (_: Throwable) { }
+            bNo.setOnClickListener { closeDlg?.invoke() }
+            closeDlg = showAppOverlay(box, (resources.displayMetrics.widthPixels * 0.86).toInt(), onClose = onDismiss)
+            if (closeDlg == null) onDismiss()
+        } catch (_: Throwable) { onDismiss() }
     }
 
     private fun MATCH_PARENT_LP(): Int = ViewGroup.LayoutParams.MATCH_PARENT
@@ -1321,17 +1420,16 @@ class MainActivity : AppCompatActivity() {
         return sb
     }
 
-    private fun showCardDialog(title: String, msg: String, okText: String, cancelText: String?, msgGravity: Int = Gravity.CENTER, onOk: () -> Unit) {
-        if (isFinishing) return
+    private fun showCardDialog(title: String, msg: String, okText: String, cancelText: String?, msgGravity: Int = Gravity.CENTER, onOk: () -> Unit, onDismiss: () -> Unit = {}) {
+        if (isFinishing) { onDismiss(); return }
         try {
-            val d = Dialog(this)
-            d.requestWindowFeature(Window.FEATURE_NO_TITLE)
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dpf(22f), dpf(22f), dpf(22f), dpf(18f))
                 background = GradientDrawable().apply { cornerRadius = dpf(18f).toFloat(); setColor(Color.WHITE) }
                 gravity = Gravity.CENTER_HORIZONTAL
             }
+            var closeDlg: (() -> Unit)? = null
             val tvTitle = TextView(this).apply {
                 text = title; textSize = 19f; setTextColor(Color.parseColor("#111827")); gravity = Gravity.CENTER
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -1357,7 +1455,7 @@ class MainActivity : AppCompatActivity() {
                         cornerRadius = dpf(12f).toFloat(); setColor(Color.WHITE); setStroke(dpf(1f), Color.parseColor("#E2E8F0"))
                     }
                     layoutParams = LinearLayout.LayoutParams(0, dpf(44f), 1f).apply { marginEnd = dpf(10f) }
-                    isClickable = true; setOnClickListener { d.dismiss() }
+                    isClickable = true; setOnClickListener { closeDlg?.invoke() }
                 }
                 btnRow.addView(bneg)
             }
@@ -1365,16 +1463,13 @@ class MainActivity : AppCompatActivity() {
                 text = okText; textSize = 14.5f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
                 background = GradientDrawable().apply { cornerRadius = dpf(12f).toFloat(); setColor(Color.parseColor("#18B67A")) }
                 layoutParams = LinearLayout.LayoutParams(0, dpf(44f), 1f)
-                isClickable = true; setOnClickListener { d.dismiss(); onOk() }
+                isClickable = true; setOnClickListener { closeDlg?.invoke(); onOk() }
             }
             btnRow.addView(bok)
             box.addView(btnRow)
-            d.setContentView(box)
-            val w = d.window
-            w?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            w?.setLayout((resources.displayMetrics.widthPixels * 0.86).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
-            d.show()
-        } catch (_: Throwable) { }
+            closeDlg = showAppOverlay(box, (resources.displayMetrics.widthPixels * 0.86).toInt(), onClose = onDismiss)
+            if (closeDlg == null) onDismiss()
+        } catch (_: Throwable) { onDismiss() }
     }
 
     private fun buildBottomBar() {
@@ -1598,6 +1693,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun maybeShowPopup() {
         if (popupShownThisRun) return
+        // 启动页 / 引导页还在显示：先排队，等它们结束后再弹（否则会把启动页、引导页盖住）
+        if (onboardingBusy()) {
+            if (!popupQueued) {
+                popupQueued = true
+                startupQueue.add { popupQueued = false; maybeShowPopup() }
+            }
+            return
+        }
         if (!featOn("popup")) return
         val title = optStr("popup", "title")
         val body = optStr("popup", "body")
@@ -1609,9 +1712,11 @@ class MainActivity : AppCompatActivity() {
         val url = optStr("popup", "url")
         val al = optStr("popup", "align", "left")
         val g = when (al) { "center" -> Gravity.CENTER; "right" -> Gravity.END; else -> Gravity.START }
-        showCardDialog(title.ifBlank { appNameStr.ifBlank { "提示" } }, body, btn, null, g) {
-            cfgPrefs.edit().putBoolean("popup_done", true).apply()
-            if (url.startsWith("http://") || url.startsWith("https://")) webView.loadUrl(url)
+        runModal {
+            showCardDialog(title.ifBlank { appNameStr.ifBlank { "提示" } }, body, btn, null, g, onOk = {
+                cfgPrefs.edit().putBoolean("popup_done", true).apply()
+                if (url.startsWith("http://") || url.startsWith("https://")) webView.loadUrl(url)
+            }, onDismiss = { endModal() })
         }
     }
 
@@ -1948,7 +2053,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ===== 网页下载：自绘进度条卡片（下完提示保存位置；APK 直接调起安装） =====
-    private var dlDlg: Dialog? = null
+    private var dlDlg: (() -> Unit)? = null
     private var dlBar: ProgressBar? = null
     private var dlTxt: TextView? = null
 
@@ -1988,9 +2093,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDlProgress(name: String, pct: Int) {
         try {
-            if (dlDlg?.isShowing == true) { updateDlProgress(pct); return }
-            val d = Dialog(this)
-            d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+            if (dlDlg != null) { updateDlProgress(pct); return }
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dpf(22f), dpf(20f), dpf(22f), dpf(18f))
@@ -2012,13 +2115,10 @@ class MainActivity : AppCompatActivity() {
                 text = "0%"; textSize = 12.5f; setTextColor(Color.parseColor("#64748B")); gravity = Gravity.END
             }
             box.addView(tv, LinearLayout.LayoutParams(MATCH_PARENT_LP(), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpf(8f) })
-            d.setContentView(box)
-            val w = d.window
-            w?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            w?.setLayout((resources.displayMetrics.widthPixels * 0.78).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
-            d.setCancelable(true)
-            d.show()
-            dlDlg = d; dlBar = bar; dlTxt = tv
+            dlBar = bar; dlTxt = tv
+            dlDlg = showAppOverlay(box, (resources.displayMetrics.widthPixels * 0.78).toInt(), cancelable = true) {
+                dlBar = null; dlTxt = null; dlDlg = null
+            }
         } catch (_: Throwable) { }
     }
 
@@ -2027,8 +2127,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closeDlProgress() {
-        try { dlDlg?.dismiss() } catch (_: Throwable) { }
-        dlDlg = null; dlBar = null; dlTxt = null
+        val c = dlDlg
+        dlDlg = null
+        try { c?.invoke() } catch (_: Throwable) { }
+        dlBar = null; dlTxt = null
     }
 
     /** 下载好的 APK 用 DownloadManager 的 content uri 调起安装 */
@@ -2097,6 +2199,7 @@ class MainActivity : AppCompatActivity() {
             .withEndAction {
                 overlay.visibility = View.GONE
                 overlay.alpha = 1f
+                flushStartupQueue()
             }
             .start()
     }

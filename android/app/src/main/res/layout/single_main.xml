@@ -6,13 +6,24 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
+    <!--
+      层级表（同一 ConstraintLayout 内按 elevation 排，数值越大越靠上）：
+        10 顶部标题栏 / 12 底部工具栏 / 16 悬浮菜单按钮
+        20 侧边栏遮罩 / 22 侧边栏面板
+        30 加载失败页
+        40 应用弹层（公告弹窗 / 更新提示 / 确认弹窗 / 长按菜单 / 上传选择 / 下载进度 / 悬浮菜单面板）
+        45 全屏视频
+        50 启动页
+        60 引导页（代码里设置）
+      启动页、引导页永远盖住应用弹层；弹层也不会在启动页/引导页结束前弹出。
+    -->
     <!-- 顶部原生标题栏（功能开关 topbar） -->
     <LinearLayout
         android:id="@+id/top_bar"
         android:layout_width="0dp"
         android:layout_height="48dp"
         android:background="#FFFFFF"
-        android:elevation="3dp"
+        android:elevation="10dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone"
@@ -106,7 +117,7 @@
         android:layout_width="0dp"
         android:layout_height="52dp"
         android:background="#FFFFFF"
-        android:elevation="4dp"
+        android:elevation="12dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone"
@@ -138,7 +149,7 @@
         android:layout_height="0dp"
         android:background="#FFFFFF"
         android:clickable="true"
-        android:elevation="30dp"
+        android:elevation="50dp"
         android:focusable="true"
         android:gravity="center"
         android:orientation="vertical"

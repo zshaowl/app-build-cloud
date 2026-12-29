@@ -146,11 +146,18 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) { k in OLD_FEAT }
     }
 
+    /** 实用工具（勾了任意一项都在顶部标题栏右侧显示 ⋮ 按钮 → 打开工具面板） */
+    private val TOOL_KEYS = listOf("memo", "bookmark", "dark", "fontsize", "find", "autorefresh", "gotop", "history", "qr", "copyall", "cleardata", "alwaystop")
+    private fun hasAnyTool(): Boolean = TOOL_KEYS.any { featOn(it) }
+    private fun openToolsPanel() {
+        try { webView.evaluateJavascript("(function(){if(window.__fzToolsOpen)window.__fzToolsOpen();})();", null) } catch (_: Throwable) { }
+    }
+
     /** 注入 / 重注入工具箱脚本（书签、备忘录、夜间模式、字号、查找、定时刷新、返回顶部、浏览记录、二维码） */
     private fun injectTools() {
         if (!::webView.isInitialized) return
         try {
-            val clean = "(function(){var ids=['fz-tool-btn','fz-tools-panel','fz-dark-st','fz-gotop-btn','fz-tools-css'];ids.forEach(function(i){var e=document.getElementById(i);if(e&&e.parentNode)e.parentNode.removeChild(e);});window.__FZ_TOOLS_READY=0;})();"
+            val clean = "(function(){var ids=['fz-tools-mask','fz-tools-dlg','fz-find-bar','fz-dark-st','fz-gotop-btn','fz-tools-css'];ids.forEach(function(i){var e=document.getElementById(i);if(e&&e.parentNode)e.parentNode.removeChild(e);});window.__FZ_TOOLS_READY=0;window.__fzToolsOpen=null;})();"
             webView.evaluateJavascript(clean, null)
             val tjs = assets.open("fz_tools.js").bufferedReader().use { it.readText() }
             val cj = JSONObject().put("feat", feat).put("opts", opts).toString()
@@ -167,9 +174,11 @@ class MainActivity : AppCompatActivity() {
             val sp = findViewById<View>(R.id.splash_overlay)
             if (sp != null) sp.visibility = View.GONE
         }
-        // 顶栏 / 底部工具栏 / 侧边栏
-        findViewById<View>(R.id.top_bar)?.visibility = if (featOn("topbar") || featOn("drawer")) View.VISIBLE else View.GONE   // 侧边栏要靠顶栏的 ☰ 打开
+        // 顶栏 / 底部工具栏 / 侧边栏（勾了实用工具也自动显示顶栏：工具按钮 ⋮ 在顶栏右侧）
+        val showTop = featOn("topbar") || featOn("drawer") || hasAnyTool()
+        findViewById<View>(R.id.top_bar)?.visibility = if (showTop) View.VISIBLE else View.GONE
         findViewById<View>(R.id.top_menu)?.visibility = if (featOn("drawer")) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.top_tools)?.visibility = if (hasAnyTool()) View.VISIBLE else View.GONE
         findViewById<View>(R.id.bottom_bar)?.visibility = if (featOn("bottombar")) View.VISIBLE else View.GONE
         if (!featOn("drawer")) {
             if (drawerOpen) closeDrawer()
@@ -564,7 +573,7 @@ class MainActivity : AppCompatActivity() {
         try { opts = JSONObject(cfgPrefs.getString("opts", "{}") ?: "{}") } catch (_: Throwable) { opts = JSONObject() }
         // 顶部标题栏 / 侧边栏遮罩 按钮（底栏 / 侧栏菜单项由 applyOpts() 动态生成）
         findViewById<View>(R.id.top_back)?.visibility = View.GONE   // 顶部标题栏不要返回按钮
-        findViewById<View>(R.id.top_refresh)?.setOnClickListener { webView.reload() }
+        findViewById<View>(R.id.top_tools)?.setOnClickListener { openToolsPanel() }
         findViewById<View>(R.id.top_menu)?.setOnClickListener { if (drawerOpen) closeDrawer() else openDrawer() }
         findViewById<View>(R.id.drawer_scrim)?.setOnClickListener { closeDrawer() }
         swipeRefresh.setColorSchemeColors(android.graphics.Color.parseColor("#18B67A"))
@@ -721,7 +730,8 @@ class MainActivity : AppCompatActivity() {
         // 有变化才切新地址；拉不到就一直用本机缓存（管控台挂了也不影响 App）
         val cfgUrl = config?.get("cfgUrl") as? String ?: ""
         val cachedUrl = cfgPrefs.getString("web_url", "") ?: ""
-        val startUrl = if (featOn("weburl") && (cachedUrl.startsWith("http://") || cachedUrl.startsWith("https://"))) cachedUrl else webUrl
+        if (cachedUrl.startsWith("http://") || cachedUrl.startsWith("https://")) homeUrl = cachedUrl   // 首页 / 菜单「首页」都认管控台改过的新网址
+        val startUrl = if (featOn("weburl") && (cachedUrl.startsWith("http://") || cachedUrl.startsWith("https://"))) cachedUrl else homeUrl
         if (cfgUrl.isNotBlank()) {
             webView.loadUrl(startUrl)
             Thread {
@@ -763,7 +773,10 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Throwable) { }
                 runOnUiThread {
                     if (!isFinishing) {
-                        if (remoteUrl.isNotBlank() && featOn("weburl") && remoteUrl != startUrl) webView.loadUrl(remoteUrl)
+                        if (remoteUrl.isNotBlank()) {
+                            if (remoteUrl != homeUrl) homeUrl = remoteUrl   // 改了网址，默认首页跟着换成新网址
+                            if (featOn("weburl") && remoteUrl != startUrl) webView.loadUrl(remoteUrl)
+                        }
                         if (remoteVer.isNotBlank() && featOn("update") && isNewerVer(remoteVer, appVer)) {
                             val utxt = optStr("update", "text").ifBlank { "当前版本 $appVer，是否下载安装新版本？" }
                             showUpdateDialog("发现新版本 $remoteVer", utxt, remoteApk, remoteDlPage)
@@ -1128,19 +1141,21 @@ class MainActivity : AppCompatActivity() {
             val fab = findViewById<View>(R.id.float_menu)
             val loc = IntArray(2)
             if (fab != null) fab.getLocationOnScreen(loc)
+            d.setCanceledOnTouchOutside(true)
             d.setContentView(box)
+            d.show()
             val w = d.window
             w?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             val lp = w?.attributes
             if (lp != null && fab != null) {
+                val mh = if (box.height > 0) box.height else menuH
                 lp.gravity = Gravity.TOP or Gravity.START
                 lp.width = menuW
                 lp.height = WindowManager.LayoutParams.WRAP_CONTENT
                 lp.x = ((loc[0] + fab.width) - menuW).coerceAtLeast(dpf(10f))
-                lp.y = (loc[1] - menuH - dpf(8f)).coerceAtLeast(dpf(10f))
+                lp.y = (loc[1] - mh - dpf(8f)).coerceAtLeast(dpf(10f))   // 弹在悬浮按钮上方，不遮住按钮
                 w.attributes = lp
             }
-            d.show()
         } catch (_: Throwable) { }
     }
 
@@ -1356,9 +1371,6 @@ class MainActivity : AppCompatActivity() {
                 })
             }
         } else {
-            rows.add(Triple(R.drawable.ic_fz_back, "后退") { runDefault("bottombar", 0) })
-            rows.add(Triple(R.drawable.ic_fz_forward, "前进") { runDefault("bottombar", 1) })
-            rows.add(Triple(R.drawable.ic_fz_refresh, "刷新") { runDefault("bottombar", 2) })
             rows.add(Triple(R.drawable.ic_fz_home, "首页") { runDefault("bottombar", 3) })
         }
         val bcol = optStr("bottombar", "color")
@@ -1400,10 +1412,6 @@ class MainActivity : AppCompatActivity() {
                 t.third()
             }
             bar.addView(cell)
-            if (custom.isEmpty()) {
-                if (idx == 0) botBackBtn = cell
-                if (idx == 1) botFwdBtn = cell
-            }
         }
     }
 
@@ -1421,11 +1429,6 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             rows.add(Triple(R.drawable.ic_fz_home, "首页") { closeDrawer(); runDefault("drawer", 0) })
-            rows.add(Triple(R.drawable.ic_fz_refresh, "刷新页面") { closeDrawer(); runDefault("drawer", 1) })
-            rows.add(Triple(R.drawable.ic_fz_copy, "复制当前链接") { closeDrawer(); runDefault("drawer", 2) })
-            rows.add(Triple(R.drawable.ic_fz_share, "分享当前链接") { closeDrawer(); runDefault("drawer", 3) })
-            rows.add(Triple(R.drawable.ic_fz_browser, "在浏览器打开") { closeDrawer(); runDefault("drawer", 4) })
-            rows.add(Triple(R.drawable.ic_fz_clear, "清除缓存") { closeDrawer(); runDefault("drawer", 5) })
         }
         for (r in rows) box.addView(makeMenuRow(r.first, r.second) { r.third() })
         box.addView(makeMenuRow(R.drawable.ic_fz_exit, "退出 App", Color.parseColor("#B42318")) { finish() })
@@ -1519,14 +1522,14 @@ class MainActivity : AppCompatActivity() {
                         val fg = if (tfgCol.startsWith("#")) (try { Color.parseColor(tfgCol) } catch (_: Throwable) { Color.parseColor("#1F2937") }) else if (isDarkColor(c)) Color.WHITE else Color.parseColor("#1F2937")
                         tt?.setTextColor(fg)
                         findViewById<TextView>(R.id.top_menu)?.setTextColor(fg)
-                        findViewById<TextView>(R.id.top_refresh)?.setTextColor(fg)
+                        findViewById<TextView>(R.id.top_tools)?.setTextColor(fg)
                     } catch (_: Throwable) { }
                 } else {
                     bar.setBackgroundColor(Color.WHITE)
                     val fg = if (tfgCol.startsWith("#")) (try { Color.parseColor(tfgCol) } catch (_: Throwable) { Color.parseColor("#1F2937") }) else Color.parseColor("#1F2937")
                     tt?.setTextColor(fg)
                     findViewById<TextView>(R.id.top_menu)?.setTextColor(fg)
-                    findViewById<TextView>(R.id.top_refresh)?.setTextColor(fg)
+                    findViewById<TextView>(R.id.top_tools)?.setTextColor(fg)
                 }
             }
             buildBottomBar()
@@ -1546,8 +1549,6 @@ class MainActivity : AppCompatActivity() {
             }
             val du = findViewById<TextView>(R.id.drawer_title)
             if (du != null && appNameStr.isNotBlank()) du.text = appNameStr
-            val dul = findViewById<TextView>(R.id.drawer_url)
-            if (dul != null) dul.text = try { webView.url ?: homeUrl } catch (_: Throwable) { homeUrl }
         } catch (_: Throwable) { }
     }
 

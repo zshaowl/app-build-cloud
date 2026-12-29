@@ -28,7 +28,7 @@
       '.fz-bot button{flex:1;min-width:0;background:none;border:0;font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;padding:4px 2px;line-height:1.25}',
       '.fz-bot button b{font-size:18px;font-weight:400;line-height:1.1}',
       '.fz-bot button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}',
-      '.fz-fab{position:fixed;right:16px;bottom:18px;width:46px;height:46px;border-radius:50%;border:0;z-index:2147483000;color:#fff;font-size:22px;line-height:1;box-shadow:0 8px 20px rgba(0,0,0,.25);cursor:pointer}',
+      '.fz-fab{position:fixed;right:16px;bottom:18px;width:46px;height:46px;border-radius:50%;border:0;z-index:2147483001;color:#fff;font-size:22px;line-height:1;box-shadow:0 8px 20px rgba(0,0,0,.25);cursor:pointer}',
       '.fz-fab.fz-has-bot{bottom:70px}',
       '.fz-mlist{position:fixed;right:16px;z-index:2147483000;background:#fff;border-radius:14px;box-shadow:0 12px 34px rgba(0,0,0,.22);padding:6px;display:none;min-width:136px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}',
       '.fz-mlist.on{display:block}',
@@ -150,6 +150,8 @@
     else if (idx === 2) location.reload();
     else if (idx === 3) goHome();
   }
+  var TOOL_KEYS = ['memo', 'bookmark', 'dark', 'fontsize', 'find', 'autorefresh', 'gotop', 'history', 'qr', 'copyall', 'cleardata', 'alwaystop'];
+  function anyTool() { for (var i = 0; i < TOOL_KEYS.length; i++) { if (FEAT[TOOL_KEYS[i]]) return true; } return false; }
   function itemList(section, defs) {
     var arr = (OPTS[section] && OPTS[section].items) || [];
     if (arr && arr.length) return arr.map(function (x) { return { icon: x.icon || 'link', name: x.name || '', url: x.url || '' }; });
@@ -158,7 +160,8 @@
 
   function init() {
     css();
-    var hasTop = !!FEAT.topbar, hasBot = !!FEAT.bottombar;
+    var hasTool = anyTool();
+    var hasTop = !!FEAT.topbar || !!FEAT.drawer || hasTool, hasBot = !!FEAT.bottombar;
     if (hasTop) document.documentElement.className += ' fz-has-top';
     if (hasBot) document.documentElement.className += ' fz-has-bot';
     if (hasTop) {
@@ -174,8 +177,11 @@
         bar.firstChild.style.width = '36px';
       }
       var title = el('div', 'fz-top-t', ''); title.textContent = tb.title || NAME; bar.appendChild(title);
-      var rb = el('button', '', '↻'); rb.addEventListener('click', function () { location.reload(); });
-      bar.appendChild(rb);
+      if (hasTool) {
+        var tb2 = el('button', '', '⋮'); tb2.setAttribute('aria-label', '工具');
+        tb2.addEventListener('click', function () { if (window.__fzToolsOpen) window.__fzToolsOpen(); });
+        bar.appendChild(tb2);
+      }
       document.documentElement.appendChild(bar);
     }
     if (hasBot) {
@@ -184,10 +190,7 @@
       var bot = el('div', 'fz-bot an-' + banim);
       bot.style.background = bb.color || '#ffffff';
       bot.style.color = bb.fgcolor || '#1f2937';
-      var defs = [
-        { icon: 'back', name: '后退', url: '' }, { icon: 'forward', name: '前进', url: '' },
-        { icon: 'refresh', name: '刷新', url: '' }, { icon: 'home', name: '首页', url: '' }
-      ];
+      var defs = [{ icon: 'home', name: '首页', url: '', act: 'home' }];
       var its = itemList('bottombar', defs);
       its.forEach(function (it, i) {
         var b = el('button', '', '<b>' + glyph(it.icon) + '</b><span></span>');
@@ -200,7 +203,7 @@
             bot.classList.remove(cl); void bot.offsetWidth; bot.classList.add(cl);
             setTimeout(function () { bot.classList.remove(cl); }, 850);
           }
-          if (it.url) location.href = it.url; else defaultAct(i);
+          if (it.url) location.href = it.url; else defaultAct(i, it.act || (its === defs ? 'home' : ''));
         });
         bot.appendChild(b);
       });
@@ -213,16 +216,12 @@
       if (dimg) { head.style.backgroundImage = 'url("' + dimg + '")'; head.textContent = ''; }
       dr.appendChild(head);
       var list = el('div', 'fz-ditems');
-      var ddefs = [
-        { icon: 'home', name: '首页', url: '' }, { icon: 'refresh', name: '刷新页面', url: '' },
-        { icon: 'copy', name: '复制链接', url: '' }, { icon: 'share', name: '分享', url: '' },
-        { icon: 'browser', name: '浏览器打开', url: '' }
-      ];
+      var ddefs = [{ icon: 'home', name: '首页', url: '', act: 'home' }];
       itemList('drawer', ddefs).forEach(function (it, i) {
         if (!it.name && !it.url) return;
         var b = el('button', '', '<b>' + glyph(it.icon) + '</b><span></span>');
         b.querySelector('span').textContent = it.name || '菜单';
-        b.addEventListener('click', function () { closeDrawer(); if (it.url) location.href = it.url; else defaultAct(i, it.icon); });
+        b.addEventListener('click', function () { closeDrawer(); if (it.url) location.href = it.url; else defaultAct(i, it.act || it.icon); });
         list.appendChild(b);
       });
       dr.appendChild(list);
@@ -341,6 +340,7 @@
       setTimeout(function () {
         fetch(CFG_URL + (CFG_URL.indexOf('?') >= 0 ? '&' : '?') + '_=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
           if (!j || !j.ok) return;
+          if (j.web_url) HOME = String(j.web_url);
           if (FEAT.weburl && j.web_url) {
             try {
               var cur = location.href.replace(/#.*$/, '');

@@ -45,7 +45,14 @@
       '.fz-dmask.on{display:block}',
       '.fz-drawer{position:fixed;left:0;top:0;bottom:0;width:76%;max-width:300px;background:#fff;z-index:2147483011;transform:translateX(-102%);transition:transform .22s ease;display:flex;flex-direction:column;font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}',
       '.fz-dmask.on .fz-drawer{transform:none}',
-      '.fz-dhead{height:132px;flex:none;background:linear-gradient(135deg,#FFC178,#F39C4A);color:#fff;display:flex;align-items:flex-end;padding:14px 16px;box-sizing:border-box;font-size:17px;font-weight:700;background-size:cover;background-position:center}',
+      '.fz-dhead{position:relative;height:132px;flex:none;background:#F1F5F9;overflow:hidden}',
+      '.fz-dhead-bg{position:absolute;inset:0;background-size:cover;background-position:center;opacity:.42;filter:blur(10px) saturate(.7);transform:scale(1.18)}',
+      '.fz-dhead-im{position:absolute;inset:0;background-size:contain;background-repeat:no-repeat;background-position:center;z-index:1}',
+      '.fz-dhead-ico{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center}',
+      '.fz-dhead-ico img{width:68px;height:68px;border-radius:16px;object-fit:contain;box-shadow:0 6px 16px rgba(15,23,42,.16)}',
+      '.fz-dhead-ico b{width:68px;height:68px;border-radius:16px;background:linear-gradient(160deg,#F7B267,#EF8E3B);color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:800}',
+      '.fz-dname{flex:none;padding:14px 18px 12px;font-size:16.5px;font-weight:700;color:#111827;background:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.fz-dline{flex:none;height:1px;background:#E2E8F0;margin:0 14px 6px}',
       '.fz-ditems{flex:1;overflow-y:auto;padding:8px}',
       '.fz-ditems button{display:flex;align-items:center;width:100%;border:0;background:none;padding:12px 10px;border-radius:10px;font-size:14px;color:var(--tc,#1f2937);text-align:left;cursor:pointer}',
       '.fz-ditems button:active{background:#eef7f2}',
@@ -258,8 +265,8 @@
       its.forEach(function (it, i) {
         var b = el('button', '', '<b>' + glyph(it.icon) + '</b><span></span>');
         b.querySelector('span').textContent = it.name || '';
-        if (it.icolor) b.style.setProperty('--ic', it.icolor);
-        if (it.tcolor) b.style.setProperty('--tc', it.tcolor);
+        var oneCol = it.tcolor || it.icolor;
+        if (oneCol) { b.style.setProperty('--ic', oneCol); b.style.setProperty('--tc', oneCol); }
         if (i === 0) b.classList.add('on');
         b.addEventListener('click', function () {
           Array.prototype.forEach.call(bot.querySelectorAll('button'), function (x) { x.classList.remove('on', 'fz-hit'); });
@@ -277,31 +284,29 @@
       var dimg = (OPTS.drawer && OPTS.drawer.img) || '';
       // 顶部图：优先用后台传的侧边栏图；没上传就用应用启动图标（壳里注入的 __FZ_ICON__ 或配置里的 icon）
       var headImg = dimg || window.__FZ_ICON__ || CFG.icon || '';
-      var head = el('div', 'fz-dhead'); head.textContent = NAME;
+      var head = el('div', 'fz-dhead');
+      var showHeadLetter = function () {
+        head.innerHTML = '';
+        var ic = el('div', 'fz-dhead-ico');
+        ic.innerHTML = '<b>' + String(NAME || 'A').slice(0, 1).toUpperCase() + '</b>';
+        head.appendChild(ic);
+      };
       var showHeadImg = function (url) {
-        if (!url) return;
-        head.textContent = '';
-        head.style.backgroundImage = 'url("' + String(url).replace(/"/g, '%22') + '")';
-        head.style.backgroundSize = 'contain';
-        head.style.backgroundRepeat = 'no-repeat';
-        head.style.backgroundPosition = 'center';
-        head.style.backgroundColor = '#F1F5F9';
+        if (!url) { showHeadLetter(); return; }
+        head.innerHTML = '';
+        var u2 = String(url).replace(/"/g, '%22');
+        var hb = el('div', 'fz-dhead-bg'); hb.style.backgroundImage = 'url("' + u2 + '")';
+        var hi = el('div', 'fz-dhead-im'); hi.style.backgroundImage = 'url("' + u2 + '")';
+        head.appendChild(hb); head.appendChild(hi);
         var im = new Image();
-        im.onload = function () {
-          try {
-            head.setAttribute('data-ratio', String(im.naturalHeight / Math.max(1, im.naturalWidth)));
-            fitDrawerHead();
-          } catch (e) {}
-        };
-        im.onerror = function () {
-          head.style.backgroundImage = ''; head.style.backgroundColor = ''; head.style.height = '';
-          head.removeAttribute('data-ratio');
-          head.textContent = NAME;
-        };
+        im.onerror = function () { showHeadLetter(); };
         im.src = url;
       };
-      if (headImg) showHeadImg(headImg);
+      if (headImg) showHeadImg(headImg); else showHeadLetter();
       dr.appendChild(head);
+      // 应用名称 + 分割线（固定在顶部图下面；名称行不能省）
+      var nameRow = el('div', 'fz-dname'); nameRow.textContent = NAME; dr.appendChild(nameRow);
+      dr.appendChild(el('div', 'fz-dline'));
       var list = el('div', 'fz-ditems');
       var ddefs = [{ icon: 'home', name: '首页', url: '', act: 'home' }];
       var dButtons = [];
@@ -309,8 +314,8 @@
         if (!it.name && !it.url) return;
         var b = el('button', '', '<b>' + glyph(it.icon) + '</b><span></span>');
         b.querySelector('span').textContent = it.name || '菜单';
-        if (it.icolor) b.style.setProperty('--ic', it.icolor);
-        if (it.tcolor) b.style.setProperty('--tc', it.tcolor);
+        var oneCol = it.tcolor || it.icolor;
+        if (oneCol) { b.style.setProperty('--ic', oneCol); b.style.setProperty('--tc', oneCol); }
         if (dButtons.length === 0) b.classList.add('on');
         b.addEventListener('click', function () {
           dButtons.forEach(function (x) { x.classList.remove('on'); });
@@ -484,23 +489,10 @@
       }, 600);
     }
   }
-  // 侧边栏顶部图按图片原比例算高度（完整显示不裁切；打开时按面板实际宽度再算一次）
-  function fitDrawerHead() {
-    var h = document.querySelector('.fz-dhead[data-ratio]');
-    if (!h) return;
-    var r = parseFloat(h.getAttribute('data-ratio') || '0');
-    if (!r) return;
-    var w = h.clientWidth || Math.min(window.innerWidth * 0.76, 300);
-    var hh = Math.round(w * r);
-    if (hh < 88) hh = 88;
-    if (hh > 280) hh = 280;
-    h.style.height = hh + 'px';
-  }
   function openDrawer() {
     var m = document.querySelector('.fz-dmask');
     if (!m) return;
     m.classList.add('on');
-    fitDrawerHead();
     var danim = (OPTS.drawer && OPTS.drawer.anim) || '';
     var dr = m.querySelector('.fz-drawer');
     if (danim && dr && window.FzDrawerFx) {

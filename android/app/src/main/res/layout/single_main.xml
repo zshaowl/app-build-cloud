@@ -256,14 +256,28 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
-        <ImageView
-            android:id="@+id/drawer_photo"
+        <FrameLayout
+            android:id="@+id/drawer_photo_box"
             android:layout_width="match_parent"
             android:layout_height="132dp"
-            android:background="#F1F5F9"
-            android:contentDescription="@null"
-            android:scaleType="fitCenter"
-            android:visibility="gone" />
+            android:background="#F1F5F9">
+
+            <ImageView
+                android:id="@+id/drawer_photo_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:alpha="0.42"
+                android:contentDescription="@null"
+                android:scaleType="centerCrop"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/drawer_photo"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:scaleType="fitCenter" />
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -289,7 +303,7 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="#EEF0F4" />
+            android:background="#E2E8F0" />
 
         <ScrollView
             android:layout_width="match_parent"

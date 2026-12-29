@@ -276,7 +276,7 @@ class MainActivity : AppCompatActivity() {
                 if (!drawerOpen || isFinishing) return@postDelayed
                 val root = findViewById<ViewGroup>(R.id.ConstraintLayout) ?: return@postDelayed
                 val pr = IntArray(2); panel.getLocationOnScreen(pr)
-                val head = findViewById<View>(R.id.drawer_photo)
+                val head = findViewById<View>(R.id.drawer_photo_box)
                 val hr = IntArray(2); head?.getLocationOnScreen(hr)
                 val hTop = (if (hr != null) hr[1] else 0) - pr[1]
                 val hH = head?.height ?: 0
@@ -1615,10 +1615,11 @@ class MainActivity : AppCompatActivity() {
             val t = bottomCells.getOrNull(idx) ?: return
             val cell = t.first; val iv = t.second; val tv = t.third
             val it = items[idx]
-            val icBase = hexColor(it.icolor) ?: bfg
-            val tcBase = hexColor(it.tcolor) ?: bfg2
-            val icAct = hexColor(it.icolor) ?: accent
-            val tcAct = hexColor(it.tcolor) ?: accent
+            val itemCol = hexColor(it.tcolor) ?: hexColor(it.icolor)
+            val icBase = itemCol ?: bfg
+            val tcBase = itemCol ?: bfg2
+            val icAct = itemCol ?: accent
+            val tcAct = itemCol ?: accent
             iv.setColorFilter(if (active) icAct else icBase)
             tv.setTextColor(if (active) tcAct else tcBase)
             tv.paintFlags = if (active && anim == "underline")
@@ -1688,15 +1689,16 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpf(48f))
                 isClickable = true
             }
+            val rowCol = hexColor(t.tcolor) ?: hexColor(t.icolor)
             val iv = ImageView(this).apply {
                 setImageResource(iconRes(t.icon))
-                setColorFilter(if (isExit) Color.parseColor("#B42318") else (hexColor(t.icolor) ?: baseIcon))
+                setColorFilter(if (isExit) Color.parseColor("#B42318") else (rowCol ?: baseIcon))
                 layoutParams = LinearLayout.LayoutParams(dpf(19f), dpf(19f))
             }
             row.addView(iv)
             val tv = TextView(this).apply {
                 text = t.name; textSize = 14.5f
-                setTextColor(if (isExit) Color.parseColor("#B42318") else (hexColor(t.tcolor) ?: baseText))
+                setTextColor(if (isExit) Color.parseColor("#B42318") else (rowCol ?: baseText))
                 setPadding(dpf(12f), 0, 0, 0); maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
@@ -1708,10 +1710,10 @@ class MainActivity : AppCompatActivity() {
             val row = drawerRowViews.getOrNull(idx) ?: return
             val pair = row.tag as? Pair<ImageView, TextView> ?: return
             val it = items[idx]
-            val icAct = hexColor(it.icolor) ?: accent
-            val tcAct = hexColor(it.tcolor) ?: accent
-            pair.first.setColorFilter(if (active) icAct else (hexColor(it.icolor) ?: baseIcon))
-            pair.second.setTextColor(if (active) tcAct else (hexColor(it.tcolor) ?: baseText))
+            val rowCol = hexColor(it.tcolor) ?: hexColor(it.icolor)
+            val actCol = rowCol ?: accent
+            pair.first.setColorFilter(if (active) actCol else (rowCol ?: baseIcon))
+            pair.second.setTextColor(if (active) actCol else (rowCol ?: baseText))
             pair.second.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             row.background = if (active) GradientDrawable().apply {
                 cornerRadius = dpf(10f).toFloat()
@@ -1879,19 +1881,19 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) { }
     }
 
-    /** 侧边栏顶部图片（功能设置 drawer.img）：整张图完整显示（按原比例算高度，不裁切）；没上传就用启动图标 */
+    /** 侧边栏顶部图：区域固定 132dp 不变；有图 = 模糊铺底 + 整图 contain 居中；没图 = 启动图标居中 */
     private var drawerPhotoUrl = ""
     private fun applyDrawerPhoto() {
-        val iv = findViewById<ImageView>(R.id.drawer_photo) ?: return
+        val box = findViewById<View>(R.id.drawer_photo_box) ?: return
+        val fg = findViewById<ImageView>(R.id.drawer_photo) ?: return
+        val bg = findViewById<ImageView>(R.id.drawer_photo_bg)
         fun showLauncherIcon() {
-            iv.visibility = View.VISIBLE
-            iv.setPadding(dpf(28f), dpf(20f), dpf(28f), dpf(20f))
-            iv.scaleType = ImageView.ScaleType.CENTER_INSIDE
-            iv.setBackgroundColor(Color.parseColor("#F1F5F9"))
-            iv.setImageResource(R.mipmap.ic_launcher)
-            val lp = iv.layoutParams
-            lp.height = dpf(132f)
-            iv.layoutParams = lp
+            try { bg?.visibility = View.GONE; bg?.setImageDrawable(null) } catch (_: Throwable) { }
+            fg.visibility = View.VISIBLE
+            fg.setPadding(dpf(28f), dpf(20f), dpf(28f), dpf(20f))
+            fg.scaleType = ImageView.ScaleType.CENTER_INSIDE
+            fg.setBackgroundColor(Color.parseColor("#F1F5F9"))
+            fg.setImageResource(R.mipmap.ic_launcher)
         }
         val u = optStr("drawer", "img")
         if (u.isBlank()) {
@@ -1899,24 +1901,24 @@ class MainActivity : AppCompatActivity() {
             showLauncherIcon()
             return
         }
-        if (u == drawerPhotoUrl && iv.drawable != null) return
+        if (u == drawerPhotoUrl && fg.drawable != null) return
         drawerPhotoUrl = u
-        iv.visibility = View.VISIBLE
-        iv.setPadding(0, 0, 0, 0)
-        iv.scaleType = ImageView.ScaleType.FIT_CENTER
-        iv.setBackgroundColor(Color.parseColor("#F1F5F9"))
+        fg.setPadding(0, 0, 0, 0)
+        fg.scaleType = ImageView.ScaleType.FIT_CENTER
+        fg.setBackgroundColor(Color.TRANSPARENT)
+        box.setBackgroundColor(Color.parseColor("#F1F5F9"))
         Thread {
             try {
                 val bmp = android.graphics.BitmapFactory.decodeStream(java.net.URL(u).openStream())
                 if (bmp != null) runOnUiThread {
                     if (!isFinishing && drawerPhotoUrl == u) {
-                        iv.setImageBitmap(bmp)
-                        val wPx = dpf(272f)
-                        val hPx = (wPx.toFloat() * bmp.height / maxOf(1, bmp.width)).toInt()
-                            .coerceIn(dpf(96f), dpf(280f))
-                        val lp = iv.layoutParams
-                        lp.height = hPx
-                        iv.layoutParams = lp
+                        fg.setImageBitmap(bmp)
+                        try {
+                            bg?.visibility = View.VISIBLE
+                            bg?.scaleType = ImageView.ScaleType.CENTER_CROP
+                            bg?.alpha = 0.42f
+                            bg?.setImageBitmap(bmp)
+                        } catch (_: Throwable) { }
                     }
                 } else runOnUiThread {
                     if (!isFinishing && drawerPhotoUrl == u) { drawerPhotoUrl = ""; showLauncherIcon() }

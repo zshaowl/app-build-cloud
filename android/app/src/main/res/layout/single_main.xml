@@ -260,9 +260,9 @@
             android:id="@+id/drawer_photo"
             android:layout_width="match_parent"
             android:layout_height="132dp"
-            android:background="#E9EEF7"
+            android:background="#F1F5F9"
             android:contentDescription="@null"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:visibility="gone" />
 
         <LinearLayout

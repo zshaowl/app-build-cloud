@@ -128,6 +128,9 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         head += "window.__FZ_VER__=" + jsStr(appVer) + ";"
         head += "window.__FZ_NAME__=" + jsStr(appName) + ";"
         head += "window.__FZ_APP_URL__=" + jsStr(appUrl) + ";"
+        if let ib = Bundle.main.object(forInfoDictionaryKey: "APP_ICON_B64") as? String, !ib.isEmpty {
+            head += "window.__FZ_ICON__=" + jsStr("data:image/png;base64," + ib) + ";"
+        }
         var shellJs = ""
         if let b64 = Bundle.main.object(forInfoDictionaryKey: "APP_SHELL_B64") as? String, let d = Data(base64Encoded: b64) {
             shellJs = String(data: d, encoding: .utf8) ?? ""

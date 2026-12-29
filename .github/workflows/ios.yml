@@ -89,8 +89,17 @@ jobs:
               except Exception as e:
                   print('icon skip, keep default:', e)
           # 启动页用的应用图标（放 bundle 里给 ViewController 显示）
-          import shutil
+          import shutil, subprocess
           shutil.copyfile(dst, 'ios/Resources/appicon.png')
+          # 128px 图标 base64 注入 Info.plist：侧边栏没上传图时壳拿它当顶部图（启动图标）
+          ib64 = ''
+          try:
+              subprocess.run(['sips', '-z', '128', '128', 'ios/Resources/appicon.png', '--out', '/tmp/icon128.png'], check=True, stdout=subprocess.DEVNULL)
+              ib64 = base64.b64encode(open('/tmp/icon128.png', 'rb').read()).decode('ascii')
+          except Exception as e:
+              print('icon b64 skip:', e)
+          s2 = p.read_text(encoding='utf-8').replace('__APP_ICON_B64__', ib64)
+          p.write_text(s2, encoding='utf-8')
           PY
       - name: Build (unsigned)
         if: env.HAS_IOS_CERT != 'true'

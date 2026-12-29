@@ -247,8 +247,32 @@
     if (FEAT.drawer) {
       var mask = el('div', 'fz-dmask'), dr = el('div', 'fz-drawer');
       var dimg = (OPTS.drawer && OPTS.drawer.img) || '';
+      // 顶部图：优先用后台传的侧边栏图；没上传就用应用启动图标（壳里注入的 __FZ_ICON__ 或配置里的 icon）
+      var headImg = dimg || window.__FZ_ICON__ || CFG.icon || '';
       var head = el('div', 'fz-dhead'); head.textContent = NAME;
-      if (dimg) { head.style.backgroundImage = 'url("' + dimg + '")'; head.textContent = ''; }
+      var showHeadImg = function (url) {
+        if (!url) return;
+        head.textContent = '';
+        head.style.backgroundImage = 'url("' + String(url).replace(/"/g, '%22') + '")';
+        head.style.backgroundSize = 'contain';
+        head.style.backgroundRepeat = 'no-repeat';
+        head.style.backgroundPosition = 'center';
+        head.style.backgroundColor = '#F1F5F9';
+        var im = new Image();
+        im.onload = function () {
+          try {
+            head.setAttribute('data-ratio', String(im.naturalHeight / Math.max(1, im.naturalWidth)));
+            fitDrawerHead();
+          } catch (e) {}
+        };
+        im.onerror = function () {
+          head.style.backgroundImage = ''; head.style.backgroundColor = ''; head.style.height = '';
+          head.removeAttribute('data-ratio');
+          head.textContent = NAME;
+        };
+        im.src = url;
+      };
+      if (headImg) showHeadImg(headImg);
       dr.appendChild(head);
       var list = el('div', 'fz-ditems');
       var ddefs = [{ icon: 'home', name: '首页', url: '', act: 'home' }];
@@ -419,7 +443,19 @@
       }, 600);
     }
   }
-  function openDrawer() { var m = document.querySelector('.fz-dmask'); if (m) m.classList.add('on'); }
+  // 侧边栏顶部图按图片原比例算高度（完整显示不裁切；打开时按面板实际宽度再算一次）
+  function fitDrawerHead() {
+    var h = document.querySelector('.fz-dhead[data-ratio]');
+    if (!h) return;
+    var r = parseFloat(h.getAttribute('data-ratio') || '0');
+    if (!r) return;
+    var w = h.clientWidth || Math.min(window.innerWidth * 0.76, 300);
+    var hh = Math.round(w * r);
+    if (hh < 88) hh = 88;
+    if (hh > 280) hh = 280;
+    h.style.height = hh + 'px';
+  }
+  function openDrawer() { var m = document.querySelector('.fz-dmask'); if (m) { m.classList.add('on'); fitDrawerHead(); } }
   function closeDrawer() { var m = document.querySelector('.fz-dmask'); if (m) m.classList.remove('on'); }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

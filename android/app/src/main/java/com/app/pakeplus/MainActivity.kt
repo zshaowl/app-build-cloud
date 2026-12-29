@@ -1673,27 +1673,51 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) { }
     }
 
-    /** 侧边栏顶部图片（功能设置 drawer.img）；没图就用应用名 */
+    /** 侧边栏顶部图片（功能设置 drawer.img）：整张图完整显示（按原比例算高度，不裁切）；没上传就用启动图标 */
     private var drawerPhotoUrl = ""
     private fun applyDrawerPhoto() {
         val iv = findViewById<ImageView>(R.id.drawer_photo) ?: return
+        fun showLauncherIcon() {
+            iv.visibility = View.VISIBLE
+            iv.setPadding(dpf(28f), dpf(20f), dpf(28f), dpf(20f))
+            iv.scaleType = ImageView.ScaleType.CENTER_INSIDE
+            iv.setBackgroundColor(Color.parseColor("#F1F5F9"))
+            iv.setImageResource(R.mipmap.ic_launcher)
+            val lp = iv.layoutParams
+            lp.height = dpf(132f)
+            iv.layoutParams = lp
+        }
         val u = optStr("drawer", "img")
         if (u.isBlank()) {
             drawerPhotoUrl = ""
-            iv.visibility = View.GONE
-            iv.setImageDrawable(null)
+            showLauncherIcon()
             return
         }
-        iv.visibility = View.VISIBLE
         if (u == drawerPhotoUrl && iv.drawable != null) return
         drawerPhotoUrl = u
+        iv.visibility = View.VISIBLE
+        iv.setPadding(0, 0, 0, 0)
+        iv.scaleType = ImageView.ScaleType.FIT_CENTER
+        iv.setBackgroundColor(Color.parseColor("#F1F5F9"))
         Thread {
             try {
                 val bmp = android.graphics.BitmapFactory.decodeStream(java.net.URL(u).openStream())
                 if (bmp != null) runOnUiThread {
-                    if (!isFinishing && drawerPhotoUrl == u) iv.setImageBitmap(bmp)
+                    if (!isFinishing && drawerPhotoUrl == u) {
+                        iv.setImageBitmap(bmp)
+                        val wPx = dpf(272f)
+                        val hPx = (wPx.toFloat() * bmp.height / maxOf(1, bmp.width)).toInt()
+                            .coerceIn(dpf(96f), dpf(280f))
+                        val lp = iv.layoutParams
+                        lp.height = hPx
+                        iv.layoutParams = lp
+                    }
+                } else runOnUiThread {
+                    if (!isFinishing && drawerPhotoUrl == u) { drawerPhotoUrl = ""; showLauncherIcon() }
                 }
-            } catch (_: Throwable) { }
+            } catch (_: Throwable) {
+                runOnUiThread { if (!isFinishing && drawerPhotoUrl == u) { drawerPhotoUrl = ""; showLauncherIcon() } }
+            }
         }.start()
     }
 

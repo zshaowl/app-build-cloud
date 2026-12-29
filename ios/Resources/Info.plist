@@ -17,6 +17,7 @@
   <key>APP_URL</key><string>__APP_URL__</string>
   <key>APP_CFG_URL</key><string>__APP_CFG_URL__</string>
   <key>APP_SHELL_B64</key><string>__APP_SHELL_B64__</string>
+  <key>APP_ICON_B64</key><string>__APP_ICON_B64__</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 </dict>
 </plist>

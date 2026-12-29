@@ -145,6 +145,9 @@ class MainActivity : AppCompatActivity() {
     private val Z_FULLSCREEN_VIDEO = 45f   // 视频全屏
     private val Z_GUIDE = 60f              // 引导页（启动页 50 在 XML 里；弹层 40 永远在两者下面）
     private var guideActive = false
+    private val drawerRowViews = ArrayList<LinearLayout>()
+    private var drawerActiveIdx = 0
+    private var drawerFxWeb: WebView? = null
     private var popupQueued = false
     private var updateDialogShown = false
     private val startupQueue = ArrayList<() -> Unit>()
@@ -152,6 +155,10 @@ class MainActivity : AppCompatActivity() {
     // 同一时间只弹一个「应用弹窗」（公告弹窗 / 更新提示排队依次弹，不叠在一起）
     private var modalOpen = false
     private val modalQ = ArrayList<() -> Unit>()
+
+    /** 下拉刷新：经典圆环走原生 SwipeRefreshLayout；其它样式由网页层（fz_tools.js）接管触摸 */
+    private fun swipeStyle(): String = optStr("swipe", "style", "spinner")
+    private fun swipeNativeOn(): Boolean = featOn("swipe") && swipeStyle() == "spinner"
 
     private fun featOn(k: String): Boolean {
         return try {
@@ -189,7 +196,8 @@ class MainActivity : AppCompatActivity() {
         fabAllowed = featOn("menu")
         syncFabVisible()
         if (::progressBar.isInitialized && !featOn("progress")) progressBar.visibility = View.GONE
-        if (::swipeRefresh.isInitialized) swipeRefresh.isEnabled = featOn("swipe")
+        if (::swipeRefresh.isInitialized) swipeRefresh.isEnabled = swipeNativeOn()
+        if (::swipeRefresh.isInitialized) swipeRefresh.isEnabled = swipeNativeOn()
         if (!featOn("splash")) {
             val sp = findViewById<View>(R.id.splash_overlay)
             if (sp != null) sp.visibility = View.GONE
@@ -244,9 +252,64 @@ class MainActivity : AppCompatActivity() {
         p.visibility = View.VISIBLE
         s.visibility = View.VISIBLE
         p.animate().translationX(0f).setDuration(180).start()
+        playDrawerFx(p)
+    }
+
+    private fun removeDrawerFx() {
+        try {
+            drawerFxWeb?.let { w ->
+                (w.parent as? ViewGroup)?.removeView(w)
+                try { w.destroy() } catch (_: Throwable) { }
+            }
+        } catch (_: Throwable) { }
+        drawerFxWeb = null
+    }
+
+    /** 侧边栏打开动效：用透明 WebView 盖在侧边栏上播 canvas 动画（assets/drawer_fx.js，与预览/网页壳同一份脚本） */
+    private fun playDrawerFx(panel: View) {
+        removeDrawerFx()
+        val kind = optStr("drawer", "anim", "")
+        if (kind.isBlank() || !featOn("drawer")) return
+        if (kind != "whale" && kind != "deer" && kind != "ring" && kind != "dragon" && kind != "tiger") return
+        panel.postDelayed({
+            try {
+                if (!drawerOpen || isFinishing) return@postDelayed
+                val root = findViewById<ViewGroup>(R.id.ConstraintLayout) ?: return@postDelayed
+                val pr = IntArray(2); panel.getLocationOnScreen(pr)
+                val head = findViewById<View>(R.id.drawer_photo)
+                val hr = IntArray(2); head?.getLocationOnScreen(hr)
+                val hTop = (if (hr != null) hr[1] else 0) - pr[1]
+                val hH = head?.height ?: 0
+                val spots = StringBuilder()
+                for (rv in drawerRowViews) {
+                    val lr = IntArray(2); rv.getLocationOnScreen(lr)
+                    val top = lr[1] - pr[1]
+                    if (top >= 0 && rv.height > 0) spots.append("<div class='fxi' style='top:" + top + "px;height:" + rv.height + "px'></div>")
+                }
+                val fxjs = assets.open("drawer_fx.js").bufferedReader().use { it.readText() }
+                val html = "<!doctype html><html><head><meta charset='utf-8'><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}#dr{position:relative;width:100%;height:100%}.fxh,.fxi{position:absolute;left:0;right:0}</style></head><body><div id='dr'><div id='hd' class='fxh' style='top:" + hTop + "px;height:" + hH + "px'></div><div id='its'>" + spots + "</div></div><script>" + fxjs + "</script><script>try{window.FzDrawerFx.play(document.getElementById('dr'),'" + kind + "',{header:'#hd',items:'#its .fxi',onDone:function(){try{FzFx.done();}catch(e){}}});}catch(e){try{FzFx.done();}catch(e2){}}</script></body></html>"
+                val w = WebView(this)
+                w.setBackgroundColor(Color.TRANSPARENT)
+                w.settings.javaScriptEnabled = true
+                w.settings.domStorageEnabled = false
+                w.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                w.isClickable = false
+                w.setOnTouchListener { _, _ -> true }
+                w.addJavascriptInterface(object { @android.webkit.JavascriptInterface fun done() { runOnUiThread { removeDrawerFx() } } }, "FzFx")
+                val lp = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(dpf(272f), ViewGroup.LayoutParams.MATCH_PARENT)
+                lp.startToStart = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
+                lp.topToTop = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
+                lp.bottomToBottom = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
+                w.elevation = dpf(25f).toFloat()
+                root.addView(w, lp)
+                drawerFxWeb = w
+                w.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            } catch (_: Throwable) { }
+        }, 200)
     }
 
     private fun closeDrawer() {
+        removeDrawerFx()
         if (!drawerOpen) return
         val p = findViewById<View>(R.id.drawer_panel) ?: return
         val s = findViewById<View>(R.id.drawer_scrim) ?: return
@@ -1082,6 +1145,27 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) { }
         return out
     }
+    data class OptItem(val icon: String, val name: String, val url: String, val icolor: String, val tcolor: String)
+
+    private fun optItemsFull(section: String): List<OptItem> {
+        val out = ArrayList<OptItem>()
+        try {
+            val arr = opts.optJSONObject(section)?.optJSONArray("items") ?: return out
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val ic = o.optString("icon", "link"); val nm = o.optString("name", ""); val u = o.optString("url", "")
+                if (nm.isBlank() && u.isBlank()) continue
+                out.add(OptItem(ic, nm, u, o.optString("icolor", ""), o.optString("tcolor", "")))
+            }
+        } catch (_: Throwable) { }
+        return out
+    }
+
+    private fun hexColor(s: String): Int? {
+        if (!Regex("^#[0-9a-fA-F]{6}$").matches(s)) return null
+        return try { Color.parseColor(s) } catch (_: Throwable) { null }
+    }
+
     /** 图标 key → 矢量图标（共用图标库：drawable/ic_fz_<key>.xml，按名字查，不写死清单） */
     private fun iconRes(k: String): Int {
         if (k.isBlank()) return R.drawable.ic_fz_link
@@ -1429,26 +1513,44 @@ class MainActivity : AppCompatActivity() {
     private fun showCardDialog(title: String, msg: String, okText: String, cancelText: String?, msgGravity: Int = Gravity.CENTER, onOk: () -> Unit, onDismiss: () -> Unit = {}) {
         if (isFinishing) { onDismiss(); return }
         try {
+            // 弹窗外壳（圆角白底）→ 标题独立一层（浅灰底 + 分隔线）→ 内容区
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dpf(22f), dpf(22f), dpf(22f), dpf(18f))
                 background = GradientDrawable().apply { cornerRadius = dpf(18f).toFloat(); setColor(Color.WHITE) }
-                gravity = Gravity.CENTER_HORIZONTAL
             }
             var closeDlg: (() -> Unit)? = null
+            val head = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dpf(22f), dpf(18f), dpf(22f), dpf(15f))
+                background = GradientDrawable().apply {
+                    cornerRadii = floatArrayOf(dpf(18f).toFloat(), dpf(18f).toFloat(), dpf(18f).toFloat(), dpf(18f).toFloat(), 0f, 0f, 0f, 0f)
+                    setColor(Color.parseColor("#F7F9FC"))
+                }
+            }
             val tvTitle = TextView(this).apply {
                 text = title; textSize = 19f; setTextColor(Color.parseColor("#111827")); gravity = Gravity.CENTER
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
             }
-            box.addView(tvTitle)
+            head.addView(tvTitle)
+            box.addView(head, LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+            box.addView(View(this).apply {
+                setBackgroundColor(Color.parseColor("#E8EDF4"))
+                layoutParams = LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, dpf(1f))
+            })
+            val bodyWrap = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dpf(22f), dpf(16f), dpf(22f), dpf(18f))
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
             if (msg.isNotBlank()) {
                 val tvMsg = TextView(this).apply {
                     text = richHtml(msg, msgGravity)
                     textSize = 14f; setTextColor(Color.parseColor("#59657A")); gravity = msgGravity or Gravity.CENTER_VERTICAL
-                    setPadding(0, dpf(12f), 0, dpf(2f))
+                    setPadding(0, 0, 0, dpf(2f))
                     setLineSpacing(dpf(2f).toFloat(), 1f)
                 }
-                box.addView(tvMsg, LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+                bodyWrap.addView(tvMsg, LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
             }
             val btnRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
@@ -1472,38 +1574,33 @@ class MainActivity : AppCompatActivity() {
                 isClickable = true; setOnClickListener { closeDlg?.invoke(); onOk() }
             }
             btnRow.addView(bok)
-            box.addView(btnRow)
+            bodyWrap.addView(btnRow)
+            box.addView(bodyWrap, LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
             closeDlg = showAppOverlay(box, (resources.displayMetrics.widthPixels * 0.86).toInt(), onClose = onDismiss)
             if (closeDlg == null) onDismiss()
         } catch (_: Throwable) { onDismiss() }
     }
 
+    private val bottomCells = ArrayList<Triple<LinearLayout, ImageView, TextView>>()
+    private var bottomActiveIdx = 0
     private fun buildBottomBar() {
         val bar = findViewById<LinearLayout>(R.id.bottom_bar) ?: return
         bar.removeAllViews()
+        bottomCells.clear()
         botBackBtn = null
         botFwdBtn = null
-        val custom = optItems("bottombar")
-        val rows = ArrayList<Triple<Int, String, () -> Unit>>()
-        if (custom.isNotEmpty()) {
-            for ((idx, it) in custom.withIndex()) {
-                rows.add(Triple(iconRes(it.first), it.second) {
-                    if (it.third.isNotBlank()) webView.loadUrl(it.third) else runDefault("bottombar", idx)
-                })
-            }
-        } else {
-            rows.add(Triple(R.drawable.ic_fz_home, "首页") { runDefault("bottombar", 3) })
-        }
+        val custom = optItemsFull("bottombar")
+        val items: List<OptItem> = if (custom.isNotEmpty()) custom else listOf(OptItem("home", "首页", "", "", ""))
         val bcol = optStr("bottombar", "color")
         val bfgCol = optStr("bottombar", "fgcolor")
-        val banim = optStr("bottombar", "anim", "dot")
         var bfg = Color.parseColor("#374151")
         var bfg2 = Color.parseColor("#4B5563")
+        var darkBar = false
         if (bcol.startsWith("#")) {
             try {
                 val c = Color.parseColor(bcol)
                 bar.setBackgroundColor(c)
-                if (isDarkColor(c)) { bfg = Color.WHITE; bfg2 = Color.parseColor("#E5E7EB") }
+                if (isDarkColor(c)) { darkBar = true; bfg = Color.WHITE; bfg2 = Color.parseColor("#E5E7EB") }
                 else { bfg = Color.parseColor("#1F2937"); bfg2 = Color.parseColor("#4B5563") }
             } catch (_: Throwable) { }
         } else {
@@ -1512,47 +1609,133 @@ class MainActivity : AppCompatActivity() {
         if (bfgCol.startsWith("#")) {
             try { val fc = Color.parseColor(bfgCol); bfg = fc; bfg2 = fc } catch (_: Throwable) { }
         }
-        bottomSelCell = null
-        for ((idx, t) in rows.withIndex()) {
+        val anim = optStr("bottombar", "anim", "dot")
+        val accent = Color.parseColor("#18B67A")
+        fun applyCellState(idx: Int, active: Boolean) {
+            val t = bottomCells.getOrNull(idx) ?: return
+            val cell = t.first; val iv = t.second; val tv = t.third
+            val it = items[idx]
+            val icBase = hexColor(it.icolor) ?: bfg
+            val tcBase = hexColor(it.tcolor) ?: bfg2
+            val icAct = hexColor(it.icolor) ?: accent
+            val tcAct = hexColor(it.tcolor) ?: accent
+            iv.setColorFilter(if (active) icAct else icBase)
+            tv.setTextColor(if (active) tcAct else tcBase)
+            tv.paintFlags = if (active && anim == "underline")
+                (tv.paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG)
+            else
+                (tv.paintFlags and android.graphics.Paint.UNDERLINE_TEXT_FLAG.inv())
+            tv.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            if (anim == "island") {
+                cell.background = if (active) GradientDrawable().apply {
+                    cornerRadius = dpf(14f).toFloat()
+                    setColor(if (darkBar) Color.parseColor("#33FFFFFF") else Color.parseColor("#EAF7F1"))
+                } else null
+                cell.translationY = if (active) -dpf(3f).toFloat() else 0f
+            } else if (anim == "spot") {
+                cell.background = if (active) GradientDrawable().apply {
+                    cornerRadius = dpf(14f).toFloat()
+                    setColor(if (darkBar) Color.parseColor("#22FFFFFF") else Color.parseColor("#1018B67A"))
+                } else null
+            } else {
+                cell.background = null
+            }
+        }
+        for ((idx, t) in items.withIndex()) {
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                 isClickable = true
             }
-            val iv = ImageView(this).apply { setImageResource(t.first); setColorFilter(bfg) }
+            val iv = ImageView(this).apply { setImageResource(iconRes(t.icon)) }
             cell.addView(iv, LinearLayout.LayoutParams(dpf(21f), dpf(21f)))
             val tv = TextView(this).apply {
-                text = t.second; textSize = 10f; setTextColor(bfg2)
+                text = t.name; textSize = 10f
                 setPadding(0, dpf(2f), 0, 0); maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
             cell.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            bottomCells.add(Triple(cell, iv, tv))
             cell.setOnClickListener {
-                playBottomAnim(cell, iv, banim, bcol)
-                t.third()
+                val prev = bottomActiveIdx
+                bottomActiveIdx = idx
+                if (prev in items.indices) { if (prev != idx) applyCellState(prev, false) }
+                applyCellState(idx, true)
+                playBottomAnim(cell, iv, tv, anim, darkBar)
+                if (t.url.isNotBlank()) webView.loadUrl(t.url) else runDefault("bottombar", idx)
             }
             bar.addView(cell)
         }
+        bottomActiveIdx = 0
+        if (items.isNotEmpty()) applyCellState(0, true)
     }
 
     private fun buildDrawerItems() {
         val box = findViewById<LinearLayout>(R.id.drawer_items) ?: return
         box.removeAllViews()
-        val custom = optItems("drawer")
-        val rows = ArrayList<Triple<Int, String, () -> Unit>>()
-        if (custom.isNotEmpty()) {
-            for ((idx, it) in custom.withIndex()) {
-                rows.add(Triple(iconRes(it.first), it.second) {
-                    closeDrawer()
-                    if (it.third.isNotBlank()) webView.loadUrl(it.third) else runDefault("drawer", idx)
-                })
+        drawerRowViews.clear()
+        val custom = optItemsFull("drawer")
+        val items: List<OptItem> = if (custom.isNotEmpty()) custom else listOf(OptItem("home", "首页", "", "", ""))
+        val accent = Color.parseColor("#0F7A54")
+        val baseIcon = Color.parseColor("#129A68")
+        val baseText = Color.parseColor("#1F2937")
+        fun makeRow(t: OptItem, isExit: Boolean = false): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dpf(18f), 0, dpf(16f), 0)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpf(48f))
+                isClickable = true
             }
-        } else {
-            rows.add(Triple(R.drawable.ic_fz_home, "首页") { closeDrawer(); runDefault("drawer", 0) })
+            val iv = ImageView(this).apply {
+                setImageResource(iconRes(t.icon))
+                setColorFilter(if (isExit) Color.parseColor("#B42318") else (hexColor(t.icolor) ?: baseIcon))
+                layoutParams = LinearLayout.LayoutParams(dpf(19f), dpf(19f))
+            }
+            row.addView(iv)
+            val tv = TextView(this).apply {
+                text = t.name; textSize = 14.5f
+                setTextColor(if (isExit) Color.parseColor("#B42318") else (hexColor(t.tcolor) ?: baseText))
+                setPadding(dpf(12f), 0, 0, 0); maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.tag = Pair(iv, tv)
+            return row
         }
-        for (r in rows) box.addView(makeMenuRow(r.first, r.second) { r.third() })
-        box.addView(makeMenuRow(R.drawable.ic_fz_exit, "退出 App", Color.parseColor("#B42318")) { finish() })
+        fun setRowActive(idx: Int, active: Boolean) {
+            val row = drawerRowViews.getOrNull(idx) ?: return
+            val pair = row.tag as? Pair<ImageView, TextView> ?: return
+            val it = items[idx]
+            val icAct = hexColor(it.icolor) ?: accent
+            val tcAct = hexColor(it.tcolor) ?: accent
+            pair.first.setColorFilter(if (active) icAct else (hexColor(it.icolor) ?: baseIcon))
+            pair.second.setTextColor(if (active) tcAct else (hexColor(it.tcolor) ?: baseText))
+            pair.second.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            row.background = if (active) GradientDrawable().apply {
+                cornerRadius = dpf(10f).toFloat()
+                setColor(Color.parseColor("#EEF7F2"))
+            } else null
+        }
+        for ((idx, t) in items.withIndex()) {
+            val row = makeRow(t)
+            row.setOnClickListener {
+                val prev = drawerActiveIdx
+                drawerActiveIdx = idx
+                if (prev in items.indices) { if (prev != idx) setRowActive(prev, false) }
+                setRowActive(idx, true)
+                closeDrawer()
+                if (t.url.isNotBlank()) webView.loadUrl(t.url) else runDefault("drawer", idx)
+            }
+            drawerRowViews.add(row)
+            box.addView(row)
+        }
+        val exitRow = makeRow(OptItem("exit", "退出 App", "", "", ""), true)
+        exitRow.setOnClickListener { finish() }
+        box.addView(exitRow)
+        drawerActiveIdx = 0
+        if (items.isNotEmpty()) setRowActive(0, true)
     }
 
     private var bottomSelCell: LinearLayout? = null
@@ -1560,42 +1743,65 @@ class MainActivity : AppCompatActivity() {
         val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
         return (r * 299 + g * 587 + b * 114) / 1000 < 150
     }
-    /** 底栏点击动效：弹线落点 / 浮岛让位 / 翻面选中 / 聚光追踪 / 双岛开合 */
-    private fun playBottomAnim(cell: LinearLayout, iv: ImageView, style: String, barColor: String) {
+    /** 底栏点击动效：11 种（名称与效果一一对应） */
+    private fun playBottomAnim(cell: LinearLayout, iv: ImageView, tv: TextView, style: String, darkBar: Boolean) {
         try {
             when (style) {
                 "island" -> {
-                    bottomSelCell?.let { old -> old.background = null; old.alpha = 1f }
-                    val sel = if (barColor.startsWith("#")) Color.parseColor("#33FFFFFF") else Color.parseColor("#EAF7F1")
-                    cell.background = GradientDrawable().apply { cornerRadius = dpf(14f).toFloat(); setColor(sel) }
-                    bottomSelCell = cell
                     cell.translationY = dpf(4f).toFloat()
-                    cell.animate().translationY(0f).setDuration(260).setInterpolator(android.view.animation.OvershootInterpolator()).start()
+                    cell.animate().translationY(-dpf(3f).toFloat()).setDuration(240).setInterpolator(android.view.animation.OvershootInterpolator()).start()
                 }
                 "flip" -> { iv.rotationY = 0f; iv.animate().rotationY(360f).setDuration(380).start() }
                 "spot" -> {
-                    cell.animate().scaleX(1.16f).scaleY(1.16f).setDuration(140).withEndAction {
+                    cell.animate().scaleX(1.14f).scaleY(1.14f).setDuration(140).withEndAction {
                         cell.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
                     }.start()
                 }
                 "twin" -> {
-                    cell.animate().translationY(-dpf(7f).toFloat()).setDuration(130).withEndAction {
-                        cell.animate().translationY(0f).setDuration(130).start()
-                    }.start()
-                    iv.animate().scaleX(1.22f).scaleY(1.22f).setDuration(130).withEndAction {
-                        iv.animate().scaleX(1f).scaleY(1f).setDuration(130).start()
+                    iv.animate().translationX(-dpf(4f).toFloat()).setDuration(80).withEndAction {
+                        iv.animate().translationX(dpf(4f).toFloat()).setDuration(90).withEndAction {
+                            iv.animate().translationX(0f).setDuration(90).start()
+                        }.start()
                     }.start()
                 }
+                "ripple" -> {
+                    cell.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#3318B67A")) }
+                    cell.animate().scaleX(1.16f).scaleY(1.16f).setDuration(150).withEndAction {
+                        cell.animate().scaleX(1f).scaleY(1f).setDuration(200).start()
+                    }.start()
+                    cell.postDelayed({ try { if (optStr("bottombar", "anim", "dot") == "ripple") cell.background = null } catch (_: Throwable) { } }, 520)
+                }
+                "spring" -> {
+                    cell.scaleX = 1.1f; cell.scaleY = 0.8f
+                    cell.animate().scaleX(1f).scaleY(1f).setDuration(380).setInterpolator(android.view.animation.OvershootInterpolator(1.8f)).start()
+                }
+                "underline" -> { tv.alpha = 0.2f; tv.animate().alpha(1f).setDuration(280).start() }
+                "bounce" -> {
+                    iv.translationY = 0f
+                    iv.animate().translationY(-dpf(9f).toFloat()).setDuration(150).withEndAction {
+                        iv.animate().translationY(0f).setDuration(240).setInterpolator(android.view.animation.BounceInterpolator()).start()
+                    }.start()
+                }
+                "glow" -> {
+                    iv.animate().scaleX(1.22f).scaleY(1.22f).setDuration(220).withEndAction {
+                        iv.animate().scaleX(1f).scaleY(1f).setDuration(260).start()
+                    }.start()
+                }
+                "spin" -> {
+                    iv.rotation = -200f; iv.scaleX = 0.2f; iv.scaleY = 0.2f
+                    iv.animate().rotation(0f).scaleX(1f).scaleY(1f).setDuration(380).setInterpolator(android.view.animation.OvershootInterpolator()).start()
+                }
                 else -> {
-                    cell.animate().translationY(-dpf(5f).toFloat()).setDuration(110).withEndAction {
-                        cell.animate().translationY(0f).setDuration(180).setInterpolator(android.view.animation.OvershootInterpolator()).start()
+                    iv.translationY = 0f
+                    iv.animate().translationY(-dpf(6f).toFloat()).setDuration(110).withEndAction {
+                        iv.animate().translationY(0f).setDuration(170).setInterpolator(android.view.animation.OvershootInterpolator()).start()
                     }.start()
                 }
             }
         } catch (_: Throwable) { }
     }
 
-    private fun applyProgressStyle() {
+        private fun applyProgressStyle() {
         if (!::progressBar.isInitialized) return
         val color = try { Color.parseColor(optStr("progress", "color", "#18B67A")) } catch (_: Throwable) { Color.parseColor("#18B67A") }
         val style = optStr("progress", "style", "line")
@@ -1878,7 +2084,7 @@ class MainActivity : AppCompatActivity() {
         fun setSwipeEnabled(enabled: Boolean) {
             (context as? MainActivity)?.runOnUiThread {
                 try {
-                    if (::swipeRefresh.isInitialized) swipeRefresh.isEnabled = enabled && featOn("swipe")
+                    if (::swipeRefresh.isInitialized) swipeRefresh.isEnabled = enabled && swipeNativeOn()
                 } catch (_: Throwable) { }
             }
         }

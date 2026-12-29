@@ -96,7 +96,7 @@ jobs:
           ic = root / 'icons' / '128x128.png'
           if ic.is_file():
               pre = 'window.__FZ_ICON__="data:image/png;base64,' + base64.b64encode(ic.read_bytes()).decode('ascii') + '";\n'
-          js = pre + pathlib.Path('shared/shell.js').read_text(encoding='utf-8') + '\n;\n' + pathlib.Path('shared/tools.js').read_text(encoding='utf-8')
+          js = pre + pathlib.Path('shared/shell.js').read_text(encoding='utf-8') + '\n;\n' + pathlib.Path('shared/tools.js').read_text(encoding='utf-8') + '\n;\n' + pathlib.Path('shared/drawer_fx.js').read_text(encoding='utf-8')
           (root / 'src' / 'shell_js.rs').write_text('pub const SHELL_JS: &str = r#####"' + js + '"#####;\n', encoding='utf-8')
           PY
       - name: Build

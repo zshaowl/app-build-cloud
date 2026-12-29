@@ -150,7 +150,12 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         UIApplication.shared.isIdleTimerDisabled = featOn("keepon")
         setNeedsStatusBarAppearanceUpdate()
 
-        if featOn("swipe") {
+        // 下拉样式不是经典圆环时由网页层（tools.js 的 #fz-pull）接管，原生 UIRefreshControl 不加
+        var swipeStyle = "spinner"
+        if let op = cfg["opts"] as? [String: Any], let sw = op["swipe"] as? [String: Any], let st = sw["style"] as? String, !st.isEmpty {
+            swipeStyle = st
+        }
+        if featOn("swipe") && swipeStyle == "spinner" {
             let rc = UIRefreshControl()
             rc.addTarget(self, action: #selector(onRefresh), for: .valueChanged)
             webView.scrollView.addSubview(rc)

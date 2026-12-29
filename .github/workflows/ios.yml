@@ -22,6 +22,10 @@ on:
         description: '图标地址（png，可选）'
         required: false
         default: ''
+      cfg_url:
+        description: '壳启动拉配置的地址（留空 = 默认 app.zshao.vip）'
+        required: false
+        default: ''
 jobs:
   build:
     timeout-minutes: 30
@@ -56,16 +60,20 @@ jobs:
           BUNDLE_ID: ${{ inputs.pkg }}
           APP_VER: ${{ inputs.ver }}
           ICON_URL: ${{ inputs.icon_url }}
+          CFG_URL: ${{ inputs.cfg_url }}
         run: |
           python3 - <<'PY'
-          import os, pathlib
+          import os, pathlib, base64
           from xml.sax.saxutils import escape
           root = pathlib.Path('ios')
           name = os.environ.get('APP_NAME', 'App'); url = os.environ.get('APP_URL', 'https://www.zshao.vip/')
           pkg = os.environ.get('BUNDLE_ID', 'com.zshao.app.demo'); ver = os.environ.get('APP_VER') or '1.0.0'
+          cfg = os.environ.get('CFG_URL', '').strip() or ('https://app.zshao.vip/api/fzapp.php?pkg=' + pkg + '&platform=ios')
+          shell_b64 = base64.b64encode(pathlib.Path('shared/shell.js').read_bytes()).decode('ascii')
           p = root / 'Resources' / 'Info.plist'
           s = p.read_text(encoding='utf-8')
           s = s.replace('__APP_NAME__', escape(name)).replace('__APP_URL__', escape(url)).replace('__APP_VER__', escape(ver))
+          s = s.replace('__APP_CFG_URL__', escape(cfg)).replace('__APP_SHELL_B64__', shell_b64)
           p.write_text(s, encoding='utf-8')
           y = (root / 'project.yml').read_text(encoding='utf-8').replace('__BUNDLE_ID__', pkg)
           (root / 'project.yml').write_text(y, encoding='utf-8')

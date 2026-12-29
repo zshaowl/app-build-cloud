@@ -22,6 +22,10 @@ on:
         description: '图标地址（png，可选）'
         required: false
         default: ''
+      cfg_url:
+        description: '壳启动拉配置的地址（留空 = 默认 app.zshao.vip）'
+        required: false
+        default: ''
       platform:
         description: '构建平台（all=三端 / windows / macos / linux）'
         required: false
@@ -91,20 +95,26 @@ jobs:
           BUNDLE_ID: ${{ inputs.pkg }}
           APP_VER: ${{ inputs.ver }}
           ICON_URL: ${{ inputs.icon_url }}
+          CFG_URL: ${{ inputs.cfg_url }}
         run: |
           python3 - <<'PY'
           import os, pathlib, json
           root = pathlib.Path('desktop')
           name = os.environ.get('APP_NAME', 'App'); url = os.environ.get('APP_URL', 'https://www.zshao.vip/')
           pkg = os.environ.get('BUNDLE_ID', 'com.zshao.app.demo'); ver = os.environ.get('APP_VER') or '1.0.0'
+          cfg = os.environ.get('CFG_URL', '').strip() or ('https://app.zshao.vip/api/fzapp.php?pkg=' + pkg + '&platform=desktop')
           c = json.loads((root / 'src-tauri' / 'tauri.conf.json').read_text(encoding='utf-8'))
           c['productName'] = name
           c['identifier'] = pkg
           c['version'] = ver
           (root / 'src-tauri' / 'tauri.conf.json').write_text(json.dumps(c, ensure_ascii=False, indent=2), encoding='utf-8')
           m = (root / 'src-tauri' / 'src' / 'main.rs').read_text(encoding='utf-8')
-          m = m.replace('__APP_NAME__', name.replace('\\', '\\\\').replace('"', '\\"')).replace('__APP_URL__', url.replace('\\', '\\\\').replace('"', '\\"'))
+          esc = lambda x: x.replace('\\', '\\\\').replace('"', '\\"')
+          m = m.replace('__APP_NAME__', esc(name)).replace('__APP_URL__', esc(url))
+          m = m.replace('__APP_VER__', esc(ver)).replace('__BUNDLE_ID__', esc(pkg)).replace('__CFG_URL__', esc(cfg))
           (root / 'src-tauri' / 'src' / 'main.rs').write_text(m, encoding='utf-8')
+          js = pathlib.Path('shared/shell.js').read_text(encoding='utf-8')
+          (root / 'src-tauri' / 'src' / 'shell_js.rs').write_text('pub const SHELL_JS: &str = r#####"' + js + '"#####;\n', encoding='utf-8')
           icon = os.environ.get('ICON_URL', '').strip()
           if icon:
               try:

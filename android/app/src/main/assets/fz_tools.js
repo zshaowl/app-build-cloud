@@ -12,7 +12,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (v === undefined || v === null) return false;
     return v === true || v === 1 || v === '1' || v === 'true';
   }
-  var ALL = ['bookmark', 'memo', 'dark', 'fontsize', 'find', 'autorefresh', 'gotop', 'history', 'qr', 'alwaystop'];
+  var ALL = ['bookmark', 'memo', 'dark', 'fontsize', 'find', 'autorefresh', 'gotop', 'history', 'qr', 'alwaystop', 'copyall', 'cleardata'];
   var HAS = ALL.filter(on);
   if (!HAS.length) return;
   var HAS_MAP = {};
@@ -295,6 +295,49 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     } catch (e) {}
   }
 
+  /* ---------- 复制全文 ---------- */
+  function copyAllText() {
+    var t = (document.body ? (document.body.innerText || document.body.textContent || '') : '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (!t) { toast('页面没有可复制的文字'); return; }
+    function ok(okFlag) { toast(okFlag ? ('已复制全文 ' + t.length + ' 字') : '复制失败，可长按文字手动复制'); }
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = t;
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+        root().appendChild(ta);
+        ta.focus(); ta.select();
+        var done = false;
+        try { done = document.execCommand('copy'); } catch (e) {}
+        ta.remove();
+        ok(done);
+      } catch (e) { ok(false); }
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(t).then(function () { ok(true); }, fallback);
+        return;
+      }
+    } catch (e) {}
+    fallback();
+  }
+
+  /* ---------- 清除本站数据 ---------- */
+  function clearSiteData() {
+    try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
+    try {
+      document.cookie.split(';').forEach(function (c) {
+        var i = c.indexOf('=');
+        var n = (i > -1 ? c.slice(0, i) : c).trim();
+        if (n) document.cookie = n + '=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/';
+      });
+    } catch (e) {}
+    try { if (window.caches && caches.keys) caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); }); } catch (e) {}
+    try { if (window.indexedDB && indexedDB.databases) indexedDB.databases().then(function (ds) { (ds || []).forEach(function (d) { if (d && d.name) indexedDB.deleteDatabase(d.name); }); }); } catch (e) {}
+    toast('已清除本站数据，正在刷新…');
+    setTimeout(function () { try { location.reload(); } catch (e) {} }, 650);
+  }
+
   /* ---------- 面板 UI ---------- */
   function sec(title, body, icon) {
     return '<div class="fzt-sec"><h4><i>' + (icon || '\u25CF') + '</i>' + title + '</h4>' + body + '</div>';
@@ -320,6 +363,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (HAS_MAP.history) html += sec('浏览记录', '<div class="fzt-row"><button type="button" class="fzt-b" id="fz-hist-clear">清空记录</button></div><div class="fzt-list" id="fz-hist-list"></div>', '\u23F2');
     if (HAS_MAP.qr) html += sec('当前页二维码', '<div class="fzt-row"><button type="button" class="fzt-b" id="fz-qr-btn">生成二维码</button></div><div class="fzt-qr" id="fz-qr-box"><span class="fzt-empty">点上面按钮生成当前网址的二维码</span></div>', '\u25A6');
     if (HAS_MAP.alwaystop) html += sec('窗口置顶', '<label class="fzt-sw"><input type="checkbox" id="fz-top-chk"><i></i><span>窗口始终显示在最前面</span></label>', '\u2B1B');
+    if (HAS_MAP.copyall) html += sec('复制全文', '<div class="fzt-row"><button type="button" class="fzt-b" id="fz-copy-all">复制本页文字</button></div><p class="fzt-empty">把当前网页文字整页复制到剪贴板</p>', '\u29C9');
+    if (HAS_MAP.cleardata) html += sec('清除本站数据', '<div class="fzt-row"><button type="button" class="fzt-b" id="fz-clear-data">清除本站数据并刷新</button></div><p class="fzt-empty">清掉本站缓存、登录态和工具设置，不影响其它网站</p>', '\u232B');
 
     var pn = document.createElement('div');
     pn.id = 'fz-tools-panel';
@@ -377,6 +422,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (t.id === 'fz-find-clr') { var inp2 = document.getElementById('fz-find-in'); if (inp2) inp2.value = ''; clearFind(); return; }
       if (t.id === 'fz-hist-clear') { lsSet('fz_history', []); renderHistory(); return; }
       if (t.id === 'fz-qr-btn') { renderQr(); return; }
+      if (t.id === 'fz-copy-all') { copyAllText(); return; }
+      if (t.id === 'fz-clear-data') { clearSiteData(); return; }
       var d;
       if ((d = t.getAttribute('data-delbm')) !== null) { var a1 = lsGet('fz_bookmarks', []); a1.splice(parseInt(d, 10), 1); lsSet('fz_bookmarks', a1); renderBookmarks(); return; }
       if ((d = t.getAttribute('data-open')) !== null) { var b1 = lsGet('fz_bookmarks', []); if (b1[d]) location.href = b1[d].u; return; }

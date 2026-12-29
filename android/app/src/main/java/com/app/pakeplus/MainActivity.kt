@@ -125,6 +125,7 @@ class MainActivity : AppCompatActivity() {
     /** 壳功能开关（来自管控台 fzapp.php，存本机 SharedPreferences；没拉到就按上次缓存 / 默认） */
     private var feat: JSONObject = JSONObject()
     private lateinit var cfgPrefs: android.content.SharedPreferences
+    private var appDark = false
     private val OLD_FEAT = setOf("splash", "progress", "swipe", "error", "back", "weburl", "update")
     private var drawerOpen = false
     private var guideShown = false
@@ -662,6 +663,7 @@ class MainActivity : AppCompatActivity() {
         cfgPrefs = getSharedPreferences("fz_shell_cfg", MODE_PRIVATE)
         try { feat = JSONObject(cfgPrefs.getString("feat", "{}") ?: "{}") } catch (_: Throwable) { feat = JSONObject() }
         try { opts = JSONObject(cfgPrefs.getString("opts", "{}") ?: "{}") } catch (_: Throwable) { opts = JSONObject() }
+        appDark = try { cfgPrefs.getBoolean("app_dark", false) } catch (_: Throwable) { false }
         // 顶部标题栏 / 侧边栏遮罩 按钮（底栏 / 侧栏菜单项由 applyOpts() 动态生成）
         findViewById<View>(R.id.top_back)?.visibility = View.GONE   // 顶部标题栏不要返回按钮
         findViewById<View>(R.id.top_tools)?.setOnClickListener { openToolsPanel() }
@@ -814,7 +816,7 @@ class MainActivity : AppCompatActivity() {
 
         // 应用一次功能开关和功能设置（本地缓存 / 刚拉到的配置）
         applyFeat()
-        applyOpts()
+        applyAppDark(appDark)
         maybeShowPopup()
 
         // 分站包：先用本机缓存的地址（没有就用 app.json 写死的）立刻打开；再从管控台拉最新配置，
@@ -1609,6 +1611,10 @@ class MainActivity : AppCompatActivity() {
         if (bfgCol.startsWith("#")) {
             try { val fc = Color.parseColor(bfgCol); bfg = fc; bfg2 = fc } catch (_: Throwable) { }
         }
+        if (appDark) {
+            bar.setBackgroundColor(Color.parseColor("#15171C"))
+            bfg = Color.parseColor("#8B95A5"); bfg2 = Color.parseColor("#8B95A5"); darkBar = true
+        }
         val anim = optStr("bottombar", "anim", "dot")
         val accent = Color.parseColor("#18B67A")
         fun applyCellState(idx: Int, active: Boolean) {
@@ -1678,9 +1684,9 @@ class MainActivity : AppCompatActivity() {
         drawerRowViews.clear()
         val custom = optItemsFull("drawer")
         val items: List<OptItem> = if (custom.isNotEmpty()) custom else listOf(OptItem("home", "首页", "", "", ""))
-        val accent = Color.parseColor("#0F7A54")
-        val baseIcon = Color.parseColor("#129A68")
-        val baseText = Color.parseColor("#1F2937")
+        val accent = Color.parseColor(if (appDark) "#4ADE80" else "#0F7A54")
+        val baseIcon = Color.parseColor(if (appDark) "#7FD4AF" else "#129A68")
+        val baseText = Color.parseColor(if (appDark) "#E5E7EB" else "#1F2937")
         fun makeRow(t: OptItem, isExit: Boolean = false): LinearLayout {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1717,7 +1723,7 @@ class MainActivity : AppCompatActivity() {
             pair.second.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             row.background = if (active) GradientDrawable().apply {
                 cornerRadius = dpf(10f).toFloat()
-                setColor(Color.parseColor("#EEF7F2"))
+                setColor(Color.parseColor(if (appDark) "#1F2A24" else "#EEF7F2"))
             } else null
         }
         for ((idx, t) in items.withIndex()) {
@@ -1830,6 +1836,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 夜间模式（全软件）：网页层调 JsBridge.setDark → 原生壳顶栏/底栏/侧边栏/背景一起变暗 */
+    private fun applyAppDark(on: Boolean) {
+        appDark = on
+        try { cfgPrefs.edit().putBoolean("app_dark", on).apply() } catch (_: Throwable) { }
+        try {
+            val darkBg = Color.parseColor("#0F1115")
+            findViewById<View>(R.id.ConstraintLayout)?.setBackgroundColor(if (on) darkBg else Color.WHITE)
+            if (::webView.isInitialized) webView.setBackgroundColor(if (on) darkBg else Color.WHITE)
+            if (::swipeRefresh.isInitialized) swipeRefresh.setBackgroundColor(if (on) darkBg else Color.WHITE)
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                var flags = window.decorView.systemUiVisibility
+                flags = if (on) (flags and android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv())
+                        else (flags or android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
+                window.decorView.systemUiVisibility = flags
+            }
+        } catch (_: Throwable) { }
+        applyOpts()
+    }
+
     private fun applyOpts() {
         if (!::webView.isInitialized) return
         try {
@@ -1861,10 +1886,24 @@ class MainActivity : AppCompatActivity() {
                     findViewById<TextView>(R.id.top_tools)?.setTextColor(fg)
                 }
             }
+            if (appDark && bar != null) {
+                bar.setBackgroundColor(Color.parseColor("#15171C"))
+                tt?.setTextColor(Color.parseColor("#E5E7EB"))
+                findViewById<TextView>(R.id.top_menu)?.setTextColor(Color.parseColor("#E5E7EB"))
+                findViewById<TextView>(R.id.top_tools)?.setTextColor(Color.parseColor("#E5E7EB"))
+            }
             buildBottomBar()
             buildDrawerItems()
             applyProgressStyle()
             applyDrawerPhoto()
+            try {
+                val dpv = findViewById<View>(R.id.drawer_panel)
+                dpv?.setBackgroundColor(if (appDark) Color.parseColor("#15171C") else Color.WHITE)
+                val dib = findViewById<View>(R.id.drawer_photo_box)
+                if (appDark) dib?.setBackgroundColor(Color.parseColor("#1B1F26"))
+                val di = findViewById<LinearLayout>(R.id.drawer_items)
+                di?.setBackgroundColor(if (appDark) Color.parseColor("#15171C") else Color.WHITE)
+            } catch (_: Throwable) { }
             // 悬浮按钮颜色
             val fabV = findViewById<TextView>(R.id.float_menu)
             val mcol = optStr("menu", "color")
@@ -2082,6 +2121,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 弹层打开时临时禁用下拉刷新（不然在弹层里往下滚会触发 SwipeRefreshLayout）
+        @JavascriptInterface
+        @JavascriptInterface
+        fun setDark(on: Boolean) {
+            (context as? MainActivity)?.runOnUiThread { try { applyAppDark(on) } catch (_: Throwable) { } }
+        }
+
         @JavascriptInterface
         fun setSwipeEnabled(enabled: Boolean) {
             (context as? MainActivity)?.runOnUiThread {

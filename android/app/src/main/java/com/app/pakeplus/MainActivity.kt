@@ -165,9 +165,16 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) { }
     }
 
+    private var fabAllowed = false
+    private var fabHiddenByJs = false
+    private fun syncFabVisible() {
+        val fm = findViewById<View>(R.id.float_menu) ?: return
+        fm.visibility = if (fabAllowed && !fabHiddenByJs) View.VISIBLE else View.GONE
+    }
+
     private fun applyFeat() {
-        val fm = findViewById<View>(R.id.float_menu)
-        if (fm != null) fm.visibility = if (featOn("menu")) View.VISIBLE else View.GONE
+        fabAllowed = featOn("menu")
+        syncFabVisible()
         if (::progressBar.isInitialized && !featOn("progress")) progressBar.visibility = View.GONE
         if (::swipeRefresh.isInitialized) swipeRefresh.isEnabled = featOn("swipe")
         if (!featOn("splash")) {
@@ -555,7 +562,9 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.ConstraintLayout))
         { view, insets ->
             val systemBar = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(systemBar.left, systemBar.top, systemBar.right, systemBar.bottom)
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            // 底部同时让出输入法高度（edge-to-edge 下 adjustResize 不会自动缩，键盘弹起时内容/查找条要能露在键盘上面）
+            view.setPadding(systemBar.left, systemBar.top, systemBar.right, maxOf(systemBar.bottom, ime.bottom))
             insets
         }
         // 全屏模式下隐藏状态栏和底部导航栏（Android 9+ 必须在这里调用，window 已就绪）
@@ -850,6 +859,7 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (fabOverlay != null) { closeFabMenu(); return }
         if (drawerOpen) { closeDrawer(); return }
         // 如果正在全屏播放视频，先退出全屏
         if (customView != null) {
@@ -1114,12 +1124,19 @@ class MainActivity : AppCompatActivity() {
         return row
     }
 
-    /** 悬浮菜单：弹在悬浮按钮上方（右边缘对齐），不遮住按钮 */
+    private var fabOverlay: FrameLayout? = null
+    private fun closeFabMenu() {
+        try { fabOverlay?.let { ov -> (ov.parent as? ViewGroup)?.removeView(ov) } } catch (_: Throwable) { }
+        fabOverlay = null
+    }
+
+    /** 悬浮菜单：用页面内（同一窗口）的透明遮罩 + 面板，面板固定在悬浮按钮正上方，绝不会遮住按钮 */
     private fun showFabMenu(rows: List<Triple<Int, String, () -> Unit>>) {
         if (isFinishing) return
         try {
-            val d = Dialog(this)
-            d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+            closeFabMenu()
+            val fab = findViewById<View>(R.id.float_menu) ?: return
+            val content = findViewById<ViewGroup>(android.R.id.content) ?: return
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dpf(4f), dpf(6f), dpf(4f), dpf(6f))
@@ -1127,10 +1144,10 @@ class MainActivity : AppCompatActivity() {
                     cornerRadius = dpf(16f).toFloat()
                     setColor(Color.WHITE)
                 }
-                elevation = dpf(10f).toFloat()
+                elevation = dpf(12f).toFloat()
             }
             for (r in rows) {
-                box.addView(makeMenuRow(r.first, r.second, Color.parseColor("#1F2937")) { d.dismiss(); r.third() })
+                box.addView(makeMenuRow(r.first, r.second, Color.parseColor("#1F2937")) { closeFabMenu(); r.third() })
             }
             val menuW = dpf(196f)
             box.measure(
@@ -1138,30 +1155,24 @@ class MainActivity : AppCompatActivity() {
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
             )
             val menuH = box.measuredHeight
-            val fab = findViewById<View>(R.id.float_menu)
-            val loc = IntArray(2)
-            if (fab != null) fab.getLocationOnScreen(loc)
-            d.setCanceledOnTouchOutside(true)
-            d.setContentView(box)
-            d.show()
-            val w = d.window
-            w?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            // 关键：去掉弹窗后面的半透明遮罩（默认 Dialog 会 FLAG_DIM_BEHIND，把悬浮按钮连同整页压暗 = 看起来被弹出的层盖住）
-            w?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            w?.setDimAmount(0f)
-            val lp = w?.attributes
-            if (lp != null && fab != null) {
-                val place = {
+            val overlay = FrameLayout(this)
+            overlay.isClickable = true
+            overlay.setOnClickListener { closeFabMenu() }
+            content.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            overlay.addView(box, FrameLayout.LayoutParams(menuW, ViewGroup.LayoutParams.WRAP_CONTENT))
+            fabOverlay = overlay
+            box.post {
+                try {
+                    val fl = IntArray(2); fab.getLocationOnScreen(fl)
+                    val ol = IntArray(2); overlay.getLocationOnScreen(ol)
+                    val fx = fl[0] - ol[0]
+                    val fy = fl[1] - ol[1]
                     val mh = if (box.height > 0) box.height else menuH
-                    lp.gravity = Gravity.TOP or Gravity.START
-                    lp.width = menuW
-                    lp.height = WindowManager.LayoutParams.WRAP_CONTENT
-                    lp.x = ((loc[0] + fab.width) - menuW).coerceAtLeast(dpf(10f))
-                    lp.y = (loc[1] - mh - dpf(8f)).coerceAtLeast(dpf(10f))   // 弹在悬浮按钮上方，不遮住按钮
-                    w.attributes = lp
-                }
-                place()
-                box.post { try { place() } catch (_: Throwable) { } }   // 布局完成后再校一次位置
+                    val lp = box.layoutParams as FrameLayout.LayoutParams
+                    lp.leftMargin = ((fx + fab.width) - menuW).coerceAtLeast(dpf(10f))
+                    lp.topMargin = (fy - mh - dpf(10f)).coerceAtLeast(dpf(10f))   // 面板底边在按钮上方 10dp
+                    box.layoutParams = lp
+                } catch (_: Throwable) { }
             }
         } catch (_: Throwable) { }
     }
@@ -1721,6 +1732,27 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val v = findViewById<View>(R.id.float_menu)
                     v?.translationY = -px.toFloat()
+                } catch (_: Throwable) { }
+            }
+        }
+
+        // 弹层打开时临时禁用下拉刷新（不然在弹层里往下滚会触发 SwipeRefreshLayout）
+        @JavascriptInterface
+        fun setSwipeEnabled(enabled: Boolean) {
+            (context as? MainActivity)?.runOnUiThread {
+                try {
+                    if (::swipeRefresh.isInitialized) swipeRefresh.isEnabled = enabled && featOn("swipe")
+                } catch (_: Throwable) { }
+            }
+        }
+
+        // 工具面板/弹窗打开时藏起悬浮菜单按钮（原生按钮浮在 WebView 上面，会盖住底部弹层），关闭再显示
+        @JavascriptInterface
+        fun setFabHidden(hidden: Boolean) {
+            (context as? MainActivity)?.runOnUiThread {
+                try {
+                    fabHiddenByJs = hidden
+                    syncFabVisible()
                 } catch (_: Throwable) { }
             }
         }

@@ -61,12 +61,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       '.fzt-hd .t{font-size:16.5px;font-weight:800;color:#111827;letter-spacing:.2px}',
       '.fzt-x{margin-left:auto;width:30px;height:30px;border-radius:50%;border:0;background:#F1F5F9;color:#64748B;font-size:15px;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center;padding:0;flex:none}',
       '.fzt-x:active{background:#E2E8F0}',
-      '.fzt-grid{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 2px;padding:6px 10px 20px}',
-      '.fzt-cell{display:flex;flex-direction:column;align-items:center;gap:7px;padding:9px 2px;border:0;background:transparent;border-radius:14px;font-family:inherit;cursor:pointer;color:#1f2937}',
-      '.fzt-cell:active{background:#F3F6FA}',
-      '.fzt-cell .ic{width:48px;height:48px;border-radius:15px;display:flex;align-items:center;justify-content:center;font-size:21px;line-height:1;box-sizing:border-box;border:2px solid transparent}',
+      '.fzt-grid{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 8px;padding:8px 12px 22px}',
+      '.fzt-cell{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;padding:11px 2px 9px;border:1px solid #E8EDF4;background:#fff;border-radius:16px;font-family:inherit;cursor:pointer;color:#1f2937;box-shadow:0 1px 2px rgba(15,23,42,.04);box-sizing:border-box}',
+      '.fzt-cell:active{background:#F6F9FC}',
+      '.fzt-cell .ic{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:20px;line-height:1;box-sizing:border-box;position:relative}',
       '.fzt-cell span{font-size:11.5px;line-height:1.25;color:#334155;text-align:center}',
-      '.fzt-cell.on .ic{border-color:#18B67A;box-shadow:0 0 0 2px rgba(24,182,122,.18)}',
+      '.fzt-cell.on{border-color:#18B67A;background:#F2FBF6;box-shadow:0 0 0 2px rgba(24,182,122,.16)}',
+      '.fzt-cell.on .ic:after{content:"\\2713";position:absolute;right:-5px;top:-5px;width:17px;height:17px;border-radius:50%;background:#18B67A;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-sizing:border-box}',
       '.fzt-cell.on span{color:#0F7A54;font-weight:700}',
       '#fz-tools-dlg{position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483041;background:rgba(15,23,42,.5);display:none;align-items:center;justify-content:center;padding:18px;box-sizing:border-box;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}',
       '#fz-tools-dlg.on{display:flex}',
@@ -113,8 +114,21 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   /* ---------- 滚动锁：弹层打开时后面不许滚，只能在弹层里滚 ---------- */
   var lockY = 0;
   var sheetEl = null, dlgEl = null, dlgIcon = null, dlgTitle = null, dlgBody = null;
+  function sheetOpen() { return !!(sheetEl && sheetEl.classList.contains('on')); }
+  function dlgOpen() { return !!(dlgEl && dlgEl.classList.contains('on')); }
+  function findOpenNow() { return !!(findBar && findBar.classList.contains('on')); }
+  // 通知原生壳/页面：弹层打开时禁掉下拉刷新 + 藏起原生悬浮按钮；iOS 用 fzSwipe 消息关掉下拉刷新
+  function syncNative() {
+    var ov = sheetOpen() || dlgOpen();
+    var any = ov || findOpenNow();
+    try { if (window.JsBridge && window.JsBridge.setSwipeEnabled) window.JsBridge.setSwipeEnabled(!any); } catch (e) {}
+    try { if (window.JsBridge && window.JsBridge.setFabHidden) window.JsBridge.setFabHidden(ov); } catch (e) {}
+    try { if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.fzSwipe) window.webkit.messageHandlers.fzSwipe.postMessage(any ? 0 : 1); } catch (e) {}
+    var fd = document.querySelector('.fz-fab');
+    if (fd) fd.style.display = ov ? 'none' : '';
+  }
   function updateLock() {
-    var need = !!((sheetEl && sheetEl.classList.contains('on')) || (dlgEl && dlgEl.classList.contains('on')));
+    var need = sheetOpen() || dlgOpen();
     var has = root().classList.contains('fz-tools-lock');
     if (need && !has) {
       lockY = window.scrollY || root().scrollTop || 0;
@@ -123,6 +137,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       root().classList.remove('fz-tools-lock');
       try { window.scrollTo(0, lockY); } catch (e) {}
     }
+    syncNative();
   }
   function guardTouch(el, scrollSel) {
     el.addEventListener('touchmove', function (e) {
@@ -331,6 +346,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var cnt = document.getElementById('fz-find-cnt');
     if (cnt) cnt.textContent = (findState.cur + 1) + '/' + ms.length;
   }
+  var kbNativePx = 0;
+  window.__fzKb = function (px) {
+    try { kbNativePx = Math.max(0, Math.round((parseInt(px, 10) || 0) / (window.devicePixelRatio || 1))); } catch (e) { kbNativePx = 0; }
+    placeFindBar();
+  };
   var fabLiftNow = 0;
   function fabLift(px) {
     px = Math.max(0, Math.round(px || 0));
@@ -356,13 +376,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         kb = Math.max(0, Math.round(window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop));
       }
     } catch (e) {}
-    var bot = kb > 80 ? kb : (document.querySelector('.fz-bot') ? 54 : 0);
+    if (kbNativePx > kb) kb = kbNativePx;
+    var bot = kb > 40 ? kb : (document.querySelector('.fz-bot') ? 54 : 0);
     findBar.style.bottom = bot + 'px';
     // 悬浮菜单按钮往上抬到查找条上面，别遮住查找条
     var bh = findBar.offsetHeight || 54;
     fabLift(bh + 12);
   }
   function openFind() {
+    if (sheetOpen()) closeTools();
     if (!findBar) {
       findBar = document.createElement('div');
       findBar.id = 'fz-find-bar';
@@ -382,6 +404,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       try { if (window.visualViewport) { window.visualViewport.addEventListener('resize', placeFindBar); window.visualViewport.addEventListener('scroll', placeFindBar); } } catch (e) {}
     }
     findBar.classList.add('on');
+    syncNative();
     placeFindBar();
     var inp = document.getElementById('fz-find-in');
     if (inp) {
@@ -390,7 +413,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       setTimeout(placeFindBar, 250); setTimeout(placeFindBar, 500);
     }
   }
-  function closeFind() { if (findBar) findBar.classList.remove('on'); clearFind(); fabLift(0); }
+  function closeFind() { if (findBar) findBar.classList.remove('on'); clearFind(); fabLift(0); syncNative(); }
 
   /* ---------- 二维码 ---------- */
   function renderQr() {
@@ -510,7 +533,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       b.classList.toggle('on', on0);
     });
   }
-  function openTools() { buildShellUi(); syncCells(); sheetEl.classList.add('on'); updateLock(); }
+  function openTools() { if (findOpenNow()) closeFind(); buildShellUi(); syncCells(); sheetEl.classList.add('on'); updateLock(); }
   function closeTools() { if (sheetEl) { sheetEl.classList.remove('on'); updateLock(); } }
   function openDlg(k, title, html) {
     buildShellUi();

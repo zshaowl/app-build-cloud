@@ -117,6 +117,7 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         conf.allowsInlineMediaPlayback = true
         conf.mediaTypesRequiringUserActionForPlayback = []
         conf.userContentController.add(self, name: "fzOpen")
+        conf.userContentController.add(self, name: "fzSwipe")
 
         // 注入配置 + 共享 shell.js
         var head = ""
@@ -269,8 +270,13 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         if message.name == "fzOpen", let s = message.body as? String, let u = URL(string: s) {
             UIApplication.shared.open(u, options: [:], completionHandler: nil)
         }
+        if message.name == "fzSwipe" {
+            let on = (message.body as? NSNumber)?.intValue ?? 1
+            refreshCtl?.isEnabled = (on != 0)
+        }
     }
     deinit {
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: "fzOpen")
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "fzSwipe")
     }
 }

@@ -34,7 +34,8 @@ def make_default(name, dst):
         d.line([(0, y), (511, y)], fill=(r, g, b, 255))
     ch = (name or 'F').strip()[:1].upper() or 'F'
     font = None
-    cands = ['/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',
+    cands = [os.path.join(ROOT, 'icon-font.otf'),
+             '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',
              '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc',
              '/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc',
              '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf']

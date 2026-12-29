@@ -690,11 +690,8 @@ class MainActivity : AppCompatActivity() {
                     })
                 }
             } else {
+                // 默认只有一个「刷新页面」按钮；要在菜单里加别的按钮，去设置里添加
                 rows.add(Triple(R.drawable.ic_fz_refresh, "刷新页面") { runDefault("menu", 0) })
-                rows.add(Triple(R.drawable.ic_fz_home, "回到首页") { runDefault("menu", 1) })
-                rows.add(Triple(R.drawable.ic_fz_copy, "复制当前链接") { runDefault("menu", 2) })
-                rows.add(Triple(R.drawable.ic_fz_share, "分享当前链接") { runDefault("menu", 3) })
-                rows.add(Triple(R.drawable.ic_fz_browser, "在浏览器打开") { runDefault("menu", 4) })
             }
             showFabMenu(rows)
         }

@@ -335,9 +335,7 @@
       fab.style.background = (OPTS.menu && OPTS.menu.color) || '#18B67A';
       var ml = el('div', 'fz-mlist');
       var mdefs = [
-        { icon: 'refresh', name: '刷新', url: '' }, { icon: 'home', name: '回首页', url: '' },
-        { icon: 'copy', name: '复制链接', url: '' }, { icon: 'share', name: '分享', url: '' },
-        { icon: 'browser', name: '浏览器打开', url: '' }
+        { icon: 'refresh', name: '刷新页面', url: '' }
       ];
       itemList('menu', mdefs).forEach(function (it, i) {
         if (!it.name && !it.url) return;

@@ -1916,7 +1916,10 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Throwable) { }
             }
             val du = findViewById<TextView>(R.id.drawer_title)
-            if (du != null && appNameStr.isNotBlank()) du.text = appNameStr
+            if (du != null) {
+                if (appNameStr.isNotBlank()) du.text = appNameStr
+                du.setTextColor(Color.parseColor(if (appDark) "#E5E7EB" else "#1F2937"))
+            }
         } catch (_: Throwable) { }
     }
 

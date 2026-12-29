@@ -65,7 +65,10 @@ jobs:
             yes | "$SDKMAN" "platforms;android-34" "build-tools;34.0.0" "platform-tools" > /dev/null || true
           fi
       - name: 安装中文字体（默认图标画中文名用）
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk > /dev/null 2>&1 || true
+        run: |
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq fonts-wqy-zenhei fonts-noto-cjk || true
+          fc-list :lang=zh | head -3 || true
 
       - name: Prepare project
         env:

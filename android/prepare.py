@@ -49,7 +49,9 @@ def make_default(name, dst):
     for fp in cands:
         if os.path.isfile(fp):
             try:
-                font = ImageFont.truetype(fp, 280); break
+                font = ImageFont.truetype(fp, 280)
+                print('default icon font:', fp, flush=True)
+                break
             except Exception:
                 pass
     if font is None:

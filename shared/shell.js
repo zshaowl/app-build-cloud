@@ -150,7 +150,7 @@
     else if (idx === 2) location.reload();
     else if (idx === 3) goHome();
   }
-  var TOOL_KEYS = ['memo', 'bookmark', 'dark', 'fontsize', 'find', 'autorefresh', 'gotop', 'history', 'qr', 'copyall', 'cleardata', 'alwaystop'];
+  var TOOL_KEYS = ['memo', 'bookmark', 'dark', 'fontsize', 'find', 'autorefresh', 'history', 'qr', 'copyall', 'cleardata', 'alwaystop'];
   function anyTool() { for (var i = 0; i < TOOL_KEYS.length; i++) { if (FEAT[TOOL_KEYS[i]]) return true; } return false; }
   function itemList(section, defs) {
     var arr = (OPTS[section] && OPTS[section].items) || [];

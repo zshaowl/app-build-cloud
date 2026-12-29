@@ -147,7 +147,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 实用工具（勾了任意一项都在顶部标题栏右侧显示 ⋮ 按钮 → 打开工具面板） */
-    private val TOOL_KEYS = listOf("memo", "bookmark", "dark", "fontsize", "find", "autorefresh", "gotop", "history", "qr", "copyall", "cleardata", "alwaystop")
+    private val TOOL_KEYS = listOf("memo", "bookmark", "dark", "fontsize", "find", "autorefresh", "history", "qr", "copyall", "cleardata", "alwaystop")
     private fun hasAnyTool(): Boolean = TOOL_KEYS.any { featOn(it) }
     private fun openToolsPanel() {
         try { webView.evaluateJavascript("(function(){if(window.__fzToolsOpen)window.__fzToolsOpen();})();", null) } catch (_: Throwable) { }

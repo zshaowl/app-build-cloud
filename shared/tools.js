@@ -69,6 +69,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       '.fzt-cell.on{border-color:#18B67A;background:#F2FBF6;box-shadow:0 0 0 2px rgba(24,182,122,.16)}',
       '.fzt-cell.on .ic:after{content:"\\2713";position:absolute;right:-5px;top:-5px;width:17px;height:17px;border-radius:50%;background:#18B67A;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-sizing:border-box}',
       '.fzt-cell.on span{color:#0F7A54;font-weight:700}',
+      '.fzt-cell:last-child:nth-child(odd){grid-column:1 / -1}',
       '#fz-tools-dlg{position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483031;background:rgba(15,23,42,.5);display:none;align-items:center;justify-content:center;padding:18px;box-sizing:border-box;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}',
       '#fz-tools-dlg.on{display:flex}',
       '.fzt-dbox{width:100%;max-width:360px;background:#fff;border-radius:20px;box-shadow:0 24px 70px rgba(15,23,42,.35);display:flex;flex-direction:column;max-height:84vh;overflow:hidden;animation:fzDlgIn .18s ease}',
@@ -155,10 +156,34 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (!st) {
         st = document.createElement('style');
         st.id = 'fz-dark-st';
-        st.textContent = 'html{background:#0f1115!important}body{filter:invert(1) hue-rotate(180deg);background:#fff!important}body img,body video,body picture,body canvas,body iframe,body svg{filter:invert(1) hue-rotate(180deg)}';
+        st.textContent = 'html{background:#0f1115!important}body{filter:invert(1) hue-rotate(180deg);background:#fff!important}body img,body video,body picture,body canvas,body iframe,body svg{filter:invert(1) hue-rotate(180deg)}'
+          + 'html.fz-app-dark #fz-tools-mask,html.fz-app-dark #fz-tools-dlg{background:rgba(0,0,0,.62)}'
+          + 'html.fz-app-dark #fz-tools-sheet{background:#15191f}'
+          + 'html.fz-app-dark .fzt-hd .t{color:#E5E7EB}'
+          + 'html.fz-app-dark .fzt-x{background:#272d37;color:#B8C0CC}'
+          + 'html.fz-app-dark .fzt-cell{background:#1d222b;border-color:#2c3440}'
+          + 'html.fz-app-dark .fzt-cell>span:not(.ic){color:#E5E7EB}'
+          + 'html.fz-app-dark .fzt-cell.on{background:#143226;border-color:#18B67A}'
+          + 'html.fz-app-dark .fzt-cell.on span{color:#9BE7C4}'
+          + 'html.fz-app-dark .fzt-dbox{background:#15191f}'
+          + 'html.fz-app-dark .fzt-dh{background:#15191f;border-bottom-color:#262c35}'
+          + 'html.fz-app-dark .fzt-dh .dt{color:#E5E7EB}'
+          + 'html.fz-app-dark .fzt-dbody{color:#E5E7EB}'
+          + 'html.fz-app-dark .fzt-inp,html.fz-app-dark .fzt-sel{background:#20252e;border-color:#333b47;color:#E5E7EB}'
+          + 'html.fz-app-dark .fzt-b{background:#20252e;border-color:#333b47;color:#E5E7EB}'
+          + 'html.fz-app-dark .fzt-b.pri{background:linear-gradient(180deg,#20BE80,#13A96B);color:#fff}'
+          + 'html.fz-app-dark .fzt-b.dgr{background:#2a1f1f;border-color:#5b2b2b;color:#FF8A80}'
+          + 'html.fz-app-dark .fzt-item{background:#1d222b;border-color:#2c3440}'
+          + 'html.fz-app-dark .fzt-item a{color:#E5E7EB}'
+          + 'html.fz-app-dark .fzt-qr{background:#1d222b;border-color:#2c3440}'
+          + 'html.fz-app-dark #fz-find-bar{background:#15191f;border-top-color:#262c35}'
+          + 'html.fz-app-dark #fz-find-bar .fzt-inp{background:#20252e;color:#E5E7EB}'
+          + 'html.fz-app-dark #fz-find-cnt{color:#9AA4B2}';
         root().appendChild(st);
       }
-    } else if (st) { st.remove(); }
+      root().classList.add('fz-app-dark');
+    } else { if (st) st.remove(); try { root().classList.remove('fz-app-dark'); } catch (e) {} }
+    try { if (window.JsBridge && window.JsBridge.setDark) window.JsBridge.setDark(!!on0); } catch (e) {}
   }
 
   /* ---------- 字体缩放 ---------- */
@@ -502,7 +527,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       grid.appendChild(b);
     });
     document.getElementById('fz-tools-close').addEventListener('click', function (e) { e.stopPropagation(); closeTools(); });
-    // 点空白处不关闭（只能点右上角 ✕）
+    // 点面板外空白处关闭工具面板（备忘录/书签等工具弹窗仍只能点右上角 ✕ 关闭）
+    mask.addEventListener('click', function (e) { if (e.target === mask) closeTools(); });
     grid.addEventListener('click', function (e) {
       var t = e.target && e.target.closest ? e.target.closest('.fzt-cell') : null;
       if (!t) return;

@@ -2122,7 +2122,6 @@ class MainActivity : AppCompatActivity() {
 
         // 弹层打开时临时禁用下拉刷新（不然在弹层里往下滚会触发 SwipeRefreshLayout）
         @JavascriptInterface
-        @JavascriptInterface
         fun setDark(on: Boolean) {
             (context as? MainActivity)?.runOnUiThread { try { applyAppDark(on) } catch (_: Throwable) { } }
         }

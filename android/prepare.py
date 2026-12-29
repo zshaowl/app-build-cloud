@@ -43,7 +43,7 @@ def make_default(name, dst):
     try:
         import subprocess
         fm = subprocess.run(['fc-match', '-f', '%{file}', ':lang=zh:weight=bold'], capture_output=True, text=True, timeout=10).stdout.strip()
-        if fm:
+        if fm and os.path.isfile(fm) and 'DejaVu' not in fm:
             cands.insert(0, fm)
     except Exception:
         pass

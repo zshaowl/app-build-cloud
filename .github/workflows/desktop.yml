@@ -110,6 +110,24 @@ jobs:
           mkdir -p out
           cp desktop/src-tauri/target/release/appshell.exe out/AppShell.exe
           ls -la out
+      # 可选：配了代码签名证书（仓库 Secrets: WIN_CERT_PFX_B64 + WIN_CERT_PASS）就自动给 exe 做 Authenticode 签名，
+      # 用户打开时不再弹「Windows 已保护你的电脑」；没配就跳过，照常出包。
+      - name: Sign exe (optional)
+        shell: pwsh
+        env:
+          WIN_CERT_PFX_B64: ${{ secrets.WIN_CERT_PFX_B64 }}
+          WIN_CERT_PASS: ${{ secrets.WIN_CERT_PASS }}
+        run: |
+          if (-not $env:WIN_CERT_PFX_B64) { Write-Host "未配置签名证书（secrets.WIN_CERT_PFX_B64），跳过签名"; exit 0 }
+          $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WIN_CERT_PFX_B64))
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+          if (-not $signtool) { throw '找不到 signtool.exe' }
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:WIN_CERT_PASS /tr http://timestamp.digicert.com /td SHA256 "$PWD\out\AppShell.exe"
+          if ($LASTEXITCODE -ne 0) { throw "签名失败，exit=$LASTEXITCODE" }
+          Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          & $signtool.FullName verify /pa "$PWD\out\AppShell.exe"
+          Write-Host "签名完成"
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-windows

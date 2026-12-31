@@ -1,7 +1,12 @@
 name: iOS WebView Build
+run-name: ${{ inputs.req_id || github.run_id }}
 on:
   workflow_dispatch:
     inputs:
+      req_id:
+        description: '本次打包请求号'
+        required: false
+        default: ''
       name:
         description: '应用名称'
         required: true
